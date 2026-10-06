@@ -68,17 +68,37 @@ Do not use the words "AI detection", "plagiarism", or "similarity to AI-generate
 
 ## Current phase: clickable UI prototype
 
-The current assignment is a clickable prototype for a presentation. **No real AI.** No model calls, no API keys, no embeddings, no Git parsing. Every result comes from hard-coded mock data.
+The current assignment is a clickable UI prototype, demonstrated live during a presentation. Its purpose is to validate the user workflow and expose missing states before implementation.
 
-The goal is to validate the user flow and show every screen state. Every button must either navigate to the correct screen or show a clear message describing what it will do later.
+**No AI and no backend in this phase.** No model calls, no API keys, no embeddings, no Git parsing, no server. Every result comes from hard-coded mock data inside the frontend.
 
-This prototype will later become the real interface, so keep the code clean enough that mock data can be swapped for real calls without rewriting the screens.
+The prototype must show **every function the team plans to build**, including Should Have and Could Have items, so the presentation demonstrates the full intended product. Every button and control must either navigate to the correct screen or state, or show a clear message describing the intended action.
+
+This prototype will later become the real interface. Keep all mock data in one module so it can later be replaced by calls to a Python backend without rewriting the screens.
+
+## Planned functionality shown in the prototype
+
+| Function | Priority | Where it appears |
+|---|---|---|
+| Analyze a pasted snippet or Git diff against the project rules | Must Have | New check |
+| Retrieve and show the project files that demonstrate the accepted pattern | Must Have | Evidence inside each finding |
+| Report findings per line, or "No confident finding" instead of guessing | Must Have | Results |
+| Explain each finding in plain language, citing the rule and evidence | Should Have | Finding card |
+| Recommend a verification step before accepting the code | Could Have | "Suggested check" inside each finding |
+| Accept or dismiss each finding, logged for evaluation | Supporting | Finding card, History |
+| Show which rules are checked, taken from the repository's contributing guide | Supporting | Rules |
+| Show quality metrics once evaluation runs | Supporting | Evaluation |
 
 ## Stack
 
-- Python 3.11+
-- Streamlit, using `st.navigation` and `st.Page` for multipage navigation
-- No other dependencies in this phase. Do not add anything to `requirements.txt` beyond `streamlit` without asking.
+- React with JavaScript (not TypeScript), created with Vite
+- React Router for navigation between screens
+- Plain CSS in a few files; no UI component library, no Tailwind, unless the human approves it
+- Vitest with React Testing Library for tests
+- Node.js 22 LTS recommended (Vite needs at least 20.19)
+- No backend, no database, no network requests in this phase
+
+Ask before adding any other npm package.
 
 ## Folder structure for this phase
 
@@ -87,66 +107,85 @@ contextguard-ai/
 ├── AGENTS.md               this file, shared by all agents
 ├── CLAUDE.md               points Claude Code to this file
 ├── README.md
-├── requirements.txt
-├── .env.example
 ├── .gitignore
-└── src/
-    └── ui/
-        ├── app.py              entry point, navigation, sidebar
-        ├── mock_data.py        all fake data lives here, nowhere else
-        └── views/
-            ├── new_check.py
-            ├── results.py
-            ├── rules.py
-            ├── history.py
-            └── evaluation.py
+├── .env.example
+└── web/                    the frontend, the only folder changed in this phase
+    ├── package.json
+    ├── index.html
+    ├── vite.config.js
+    └── src/
+        ├── main.jsx
+        ├── App.jsx             layout, sidebar, routes
+        ├── styles.css
+        ├── data/
+        │   └── mockData.js     all fake data lives here, nowhere else
+        ├── state/
+        │   └── AppState.jsx    shared state: rules, history, decisions, demo toggles
+        ├── components/         small reusable pieces: FindingCard, Badge, EmptyState
+        └── pages/
+            ├── NewCheck.jsx
+            ├── Results.jsx
+            ├── Rules.jsx
+            ├── History.jsx
+            └── Evaluation.jsx
 ```
 
-Other folders described in README (`src/indexing/`, `eval/`, and so on) belong to other team members or later phases. Do not create or modify them in this phase.
+Python folders described in README (`src/`, `eval/`, `rules/`) belong to other team members and later phases. Do not create or modify them in this phase.
 
-Run with: `streamlit run src/ui/app.py`
+Run with:
+```
+cd web
+npm install
+npm run dev
+```
 
 ## The five screens
 
-Sidebar navigation, always visible: New check, Results, Rules, History, Evaluation. App title in the sidebar: ContextGuard.
+A sidebar is always visible with: New check, Results, Rules, History, Evaluation. Product name at the top of the sidebar: ContextGuard. The selected item is highlighted.
 
 ### 1. New check (start screen)
 
-- Status badge at the top: "Repository indexed · 6 rules loaded"
+- Status badge: "Repository indexed · N rules loaded", where N is the number of enabled rules
 - Repository dropdown with one option: `pallets/flask — main`
-- Three input modes as tabs or a radio: Paste snippet, Paste diff, Pick pull request
-- A code text area prefilled with the sample snippet from `mock_data.py`
-- Button "Run check" stores the input in session state and navigates to Results, showing the Findings state
-- "Pick pull request" mode shows a message that pull request selection arrives in a later phase
+- Three input modes as tabs: Paste snippet, Paste diff, Pick pull request
+- A code text area prefilled with the sample snippet from `mockData.js`; the diff tab is prefilled with a sample diff
+- Button "Run check": saves the input to shared state, adds an entry to History, and navigates to Results in the Findings state
+- "Pick pull request" tab: a short list of fictional pull requests; choosing one shows a message that pull request selection arrives in a later phase
+- A small demo control "Simulate: repository not indexed"
 
 States to show:
 - Normal: repository indexed
-- Repository not indexed: badge in warning color; "Run check" shows a message explaining that indexing is required
+- Repository not indexed: badge in warning style; "Run check" shows an explanation that indexing is required, instead of navigating
+- Empty input: "Run check" with an empty text area shows an inline message asking for code
 
 ### 2. Results
 
 - Header line, always: "Checked against N project rules · X findings · Y s"
-- Each finding is a card: line number, rule ID and name, short explanation, evidence file paths, a badge ("Violation" or "Verify"), and buttons Accept and Dismiss
-- Accept and Dismiss update the card visually and record the decision in session state so History can show it
+- Each finding is a card with: line number; rule ID and name; badge "Violation" or "Verify"; plain-language explanation; evidence as file paths with line numbers; a "Suggested check" line; buttons Accept and Dismiss
+- Clicking an evidence path shows a message that opening the repository file arrives in a later phase
+- Accept and Dismiss change the card's appearance immediately and record the decision in shared state, so History shows it
+- A small "Preview state" control lets the presenter switch between the four states
 
-States to show, switchable by a small "Preview state" control at the top so the presenter can demonstrate each one:
+States to show:
 - Findings: two finding cards
-- No confident finding: "No confident finding. Checked against 6 project rules. Other issues are not covered."
-- Analyzing: a spinner with "Retrieving similar code… then checking rules…"
+- No confident finding: "No confident finding. Checked against N project rules. Other issues are not covered."
+- Analyzing: a loading indicator with "Retrieving similar code… then checking rules…"
 - Error: "Couldn't read that input. Paste a unified diff or a code snippet, then try again."
+- Opened directly with no check run yet: an invitation to run a check, with a button to New check
 
 "Checked against N project rules" is a deliberate responsible-AI decision. Never replace it with "No problems found" or anything implying the code is fully correct.
 
 ### 3. Rules
 
-- List of rules from `mock_data.py`: ID, plain-English statement, on/off toggle
+- List of rules from `mockData.js`: ID, plain-English statement, on/off toggle
 - Footer note: "Source: CONTRIBUTING.md of the selected repository"
-- Toggling a rule changes the rule count shown on New check and Results
+- Toggling a rule changes the rule count on New check and in the Results header
 
 ### 4. History
 
-- List of past checks: time, input type, number of findings, how many accepted or dismissed
-- Includes the mock entries plus any check run in the current session
+- List of past checks, newest first: time, input type, number of findings, accepted and dismissed counts
+- Includes mock entries plus every check run in the current session
+- A small demo button "Clear history"
 
 States to show:
 - Populated list
@@ -154,13 +193,13 @@ States to show:
 
 ### 5. Evaluation
 
-- Three metric cards: Detection rate, False-alarm rate, Retrieval recall@5
-- All values show "—" for now
+- Three metric cards: Detection rate, False-alarm rate, Retrieval recall@5, all showing "—"
 - Note: "Sample data, not connected to the evaluation results yet."
+- A small summary of the session so far: how many findings were accepted and dismissed. This is real, computed from shared state, and previews the dismissal-rate signal used for responsible-AI monitoring.
 
 ## Mock data
 
-Everything fake lives in `mock_data.py`. Screens import from it. Never hard-code fake data inside a view.
+Everything fake lives in `web/src/data/mockData.js`. Pages and components import from it. Never hard-code fake data inside a page.
 
 Rules:
 - R1 Database access goes through the repository layer — on
@@ -178,35 +217,46 @@ def get_invoice(invoice_id):
 ```
 
 Findings for the sample:
-- Line 2, R1, Violation: "Direct SQL in a handler. This project routes all queries through a repository class." Evidence: `handlers/orders.py:12`, `handlers/users.py:8`
-- Line 1, R2, Verify: "No permission check found. Confirm this endpoint is meant to be public." Evidence: `handlers/orders.py:5`
+- Line 2, R1, Violation: "Direct SQL in a handler. This project routes all queries through a repository class." Evidence: `handlers/orders.py:12`, `handlers/users.py:8`. Suggested check: "Move the query into an InvoiceRepository method and call it from the handler."
+- Line 1, R2, Verify: "No permission check found. Confirm this endpoint is meant to be public." Evidence: `handlers/orders.py:5`. Suggested check: "Confirm with the endpoint owner, or add the permission decorator used in other handlers."
 
 History: three past entries — a snippet with 2 findings and 1 dismissed, a pull request with no finding, a diff with 1 finding accepted.
 
+Fictional pull requests for the picker: three entries with made-up numbers and titles.
+
+## Design
+
+Calm, professional, readable on a projector.
+- Light theme, neutral greys, one accent color
+- Generous spacing, a readable sans-serif font, monospace for code
+- Status colors used only for meaning: red for Violation, amber for Verify and warnings, green for success
+- The layout works in a normal laptop browser window; mobile is not required
+
 ## How to work
 
-1. **One screen at a time.** Build it, tell the human the exact command to run and what they should see, and wait for confirmation before moving on.
-2. **Order:** `app.py` with navigation and empty pages → `mock_data.py` → New check → Results with all four states → Rules → History → Evaluation → polish.
-3. When a screen works, follow the version-control rule in Safety rules: present the changes and a proposed commit message, then stop.
+1. Work one screen at a time unless the human explicitly authorises a full build in one session.
+2. Verify your own work: run the tests and the build before reporting.
+3. When work is ready, follow the version-control rule in Safety rules: present the changes and a proposed commit message, then stop.
 4. If something is ambiguous, ask one short question instead of guessing.
 5. Keep each file short and readable. Team members need to understand and present this code.
 
 ## Definition of done for this phase
 
-- `streamlit run src/ui/app.py` opens the app with no errors
+- `npm run dev` inside `web/` opens the app with no errors in the browser console
+- `npm run build` and `npm test` both succeed
 - Every sidebar item opens its screen
-- "Run check" leads to Results
-- Results can show all four states
-- Accept and Dismiss work and appear in History
-- Toggling a rule changes the rule count elsewhere
+- "Run check" leads to Results and adds a History entry
+- Results can show all four states, plus the "no check yet" state
+- Accept and Dismiss work and appear in History and on Evaluation
+- Toggling a rule changes the rule count everywhere it appears
 - Every button either works or shows a clear "coming later" message
-- No real AI, network, or API calls anywhere
+- No AI, network, or API calls anywhere
 - No secrets anywhere in the repository
 
 ## Do not
 
-- Call any AI model or external API
+- Call any AI model or external API, or add a backend
 - Add authentication, databases, or deployment
-- Create folders outside `src/ui/` in this phase
-- Change README.md without asking
+- Create or modify files outside `web/` in this phase, except `.gitignore`, `.env.example`, and the README sections the human approves
+- Modify anything in `documents/`
 - Commit, push, or change Git history in any way
