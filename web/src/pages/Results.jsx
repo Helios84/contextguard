@@ -1,0 +1,153 @@
+// Results of the current check. States: findings, none (no confident finding),
+// analyzing, error, plus an invitation when no check has been run yet.
+import { Link, useNavigate } from 'react-router';
+import CodePanel from '../components/CodePanel.jsx';
+import DemoControls from '../components/DemoControls.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import FindingCard from '../components/FindingCard.jsx';
+import { DIFF_FILE, FINDINGS, INPUT_TYPE_LABELS, REPOSITORIES } from '../data/mockData.js';
+import { useAppState } from '../state/AppState.jsx';
+import { formatTime, pluralize } from '../utils/format.js';
+
+const VIEWS = [
+  { id: 'findings', label: 'Findings' },
+  { id: 'none', label: 'No confident finding' },
+  { id: 'analyzing', label: 'Analyzing' },
+  { id: 'error', label: 'Error' },
+];
+
+export default function Results() {
+  const navigate = useNavigate();
+  const { currentCheck: check, resultsView, showResultsView, enabledRules, decisions, decide, notify } =
+    useAppState();
+  const ruleCount = enabledRules.length;
+
+  if (!check) {
+    return (
+      <div className="page">
+        <header className="page__header">
+          <h1>Results</h1>
+        </header>
+        <EmptyState
+          title="No check yet"
+          action={
+            <button type="button" className="button button--primary" onClick={() => navigate('/')}>
+              Go to New check
+            </button>
+          }
+        >
+          <p>Run a check to see where your code differs from this project’s rules, with examples from the repository.</p>
+        </EmptyState>
+      </div>
+    );
+  }
+
+  const enabledIds = new Set(enabledRules.map((rule) => rule.id));
+  const findings = resultsView === 'findings' ? FINDINGS.filter((f) => enabledIds.has(f.ruleId)) : [];
+  const view = resultsView === 'findings' && findings.length === 0 ? 'none' : resultsView;
+  const isDiff = check.inputType === 'diff';
+
+  const marks = {};
+  for (const finding of findings) {
+    const line = finding.inputLine[check.inputType];
+    const existing = marks[line];
+    marks[line] = {
+      kind: existing?.kind === 'violation' ? 'violation' : finding.kind,
+      ruleIds: [...(existing?.ruleIds ?? []), finding.ruleId],
+    };
+  }
+
+  const location = (finding) =>
+    isDiff ? `${DIFF_FILE}:${finding.line.diff}` : `Line ${finding.line.snippet}`;
+
+  let summary;
+  if (view === 'analyzing') summary = `Checking against ${ruleCount} project rules…`;
+  else if (view === 'error') summary = 'Input could not be read · no rules were checked';
+  else summary = `Checked against ${ruleCount} project rules · ${pluralize(findings.length, 'finding')} · ${check.durationSeconds} s`;
+
+  return (
+    <div className="page">
+      <header className="page__header">
+        <h1>Results</h1>
+        <p className="results-summary">{summary}</p>
+        <p className="page__meta">
+          {INPUT_TYPE_LABELS[check.inputType]} · {REPOSITORIES[0].label} · {formatTime(check.ranAt)}
+        </p>
+      </header>
+
+      {view === 'analyzing' && (
+        <EmptyState title="Analyzing" icon={<span className="spinner" aria-hidden="true" />}>
+          <p>Retrieving similar code… then checking rules…</p>
+        </EmptyState>
+      )}
+
+      {view === 'error' && (
+        <EmptyState
+          tone="warning"
+          title="Check did not run"
+          action={
+            <button type="button" className="button button--primary" onClick={() => navigate('/')}>
+              Back to New check
+            </button>
+          }
+        >
+          <p>Couldn’t read that input. Paste a unified diff or a code snippet, then try again.</p>
+        </EmptyState>
+      )}
+
+      {(view === 'findings' || view === 'none') && (
+        <CodePanel
+          code={check.code}
+          title={isDiff ? 'Checked diff' : 'Checked snippet'}
+          marks={marks}
+          isDiff={isDiff}
+        />
+      )}
+
+      {view === 'none' && (
+        <EmptyState title="No confident finding.">
+          <p>Checked against {ruleCount} project rules. Other issues are not covered.</p>
+          <p className="muted">ContextGuard reports a finding only when it can cite a rule and an example from this repository.</p>
+        </EmptyState>
+      )}
+
+      {view === 'findings' && (
+        <section className="findings" aria-label="Findings">
+          {findings.map((finding) => (
+            <FindingCard
+              key={finding.id}
+              finding={finding}
+              rule={enabledRules.find((rule) => rule.id === finding.ruleId)}
+              location={location(finding)}
+              decision={decisions[check.id]?.[finding.id]}
+              onDecide={(decision) => decide(check.id, finding.id, decision)}
+              onOpenEvidence={(item) =>
+                notify(`Opening repository files arrives in a later phase (${item.path}:${item.line}).`)
+              }
+            />
+          ))}
+          <p className="scope-note">
+            Only the {ruleCount} rules listed on <Link to="/rules">Rules</Link> are checked. Other issues are not covered.
+          </p>
+        </section>
+      )}
+
+      <DemoControls>
+        <span className="demo-controls__name" id="preview-state-label">Preview state</span>
+        <div className="segmented" role="group" aria-labelledby="preview-state-label">
+          {VIEWS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={resultsView === option.id}
+              className={`segmented__option ${resultsView === option.id ? 'segmented__option--active' : ''}`}
+              onClick={() => showResultsView(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </DemoControls>
+    </div>
+  );
+}

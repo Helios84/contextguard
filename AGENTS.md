@@ -146,7 +146,7 @@ A sidebar is always visible with: New check, Results, Rules, History, Evaluation
 ### 1. New check (start screen)
 
 - Status badge: "Repository indexed · N rules loaded", where N is the number of enabled rules
-- Repository dropdown with one option: `pallets/flask — main`
+- Repository dropdown with one option: `demo-org/invoice-service — main`
 - Three input modes as tabs: Paste snippet, Paste diff, Pick pull request
 - A code text area prefilled with the sample snippet from `mockData.js`; the diff tab is prefilled with a sample diff
 - Button "Run check": saves the input to shared state, adds an entry to History, and navigates to Results in the Findings state
