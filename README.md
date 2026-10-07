@@ -118,6 +118,10 @@ npm install
 
 Usage
 
+**Live demo**
+
+Live demo: (link added after deployment)
+
 **Works now: the clickable prototype**
 
 Run these inside `web/`:
