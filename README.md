@@ -120,7 +120,7 @@ Usage
 
 **Live demo**
 
-Live demo: (link added after deployment)
+Live demo: contextguard-ai-six.vercel.app
 
 **Works now: the clickable prototype**
 
