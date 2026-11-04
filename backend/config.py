@@ -20,7 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPOS_DIR = PROJECT_ROOT / "repos"
 ENV_FILE = PROJECT_ROOT / ".env"
-
+DATA_DIR = PROJECT_ROOT / "data"
+INDEX_DIR = DATA_DIR / "index"
+MODELS_DIR = DATA_DIR / "models"
 
 
 def load_env(env_file: Path = ENV_FILE) -> None:
@@ -44,6 +46,18 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class EmbeddingConfig(_Strict):
+    """The sentence-transformers model used to index and search a repository."""
+
+    model: str = Field(min_length=1, description="Hugging Face model id.")
+    revision: str = Field(
+        pattern=r"^[0-9a-f]{40}$", description="Pinned model commit on Hugging Face."
+    )
+    max_seq_length: int = Field(
+        ge=16, le=8192, description="Tokens per chunk; longer chunks are truncated."
+    )
+
+
 class RepoConfig(_Strict):
     """Contents of repos/<name>/config.json."""
 
@@ -59,6 +73,9 @@ class RepoConfig(_Strict):
     pinned_commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     include: list[str] = Field(min_length=1)
     exclude: list[str] = Field(default_factory=list)
+    embedding: EmbeddingConfig | None = Field(
+        default=None, description="Required to build or search the code index."
+    )
 
     def clone_path(self, environ: Mapping[str, str] | None = None) -> Path:
         """Path to the clone, taking the override variable into account."""

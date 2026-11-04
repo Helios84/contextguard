@@ -18,5 +18,10 @@
     "**/*_pb2.py",
     "**/*.generated.py",
     "**/_generated/**"
-  ]
+  ],
+  "embedding": {
+    "model": "ibm-granite/granite-embedding-small-english-r2",
+    "revision": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+    "max_seq_length": 512
+  }
 }

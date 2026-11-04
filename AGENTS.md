@@ -109,7 +109,7 @@ Work is done in **stages**, one stage per session. Each stage has its own prompt
 
 **Frontend** (exists): React + JavaScript + Vite + React Router in `web/`. Vitest tests. Plain CSS. Node.js 22 LTS.
 
-**Backend** (new, Python 3.11+):
+**Backend** (new, Python 3.14 (the target repo uses 3.14-only syntax such as `except A, B:`)):
 - FastAPI + Uvicorn for the API
 - `anthropic` Python SDK for the model call; model name set in `.env` as `ANTHROPIC_MODEL`
 - `sentence-transformers` for embeddings; `faiss-cpu` for the vector index

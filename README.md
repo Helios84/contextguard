@@ -134,26 +134,35 @@ npm run build    # production build into web/dist/
 
 The prototype has no backend, makes no network calls, and needs no API key. All results come from mock data in `web/src/data/mockData.js`. Small controls labelled "Demo controls" exist only for presenting states and are not part of the product.
 
-**Planned, not available yet: the Python pipeline**
+**Works now: the code index (Python backend)**
 
-Nothing below works yet. The files and folders these commands use do not exist in the repository, so don't try to run them. They show how later phases are expected to work.
-
-Setup, once:
+The backend needs Python 3.14, because Polar's own code uses Python 3.14 syntax and is parsed with Python's built-in `ast`. Setup, once, from the project folder:
 
 ```
-python -m venv .venv
+py -3.14 -m venv .venv               # or the full path to a Python 3.14 python.exe
 .venv\Scripts\Activate.ps1           # Windows PowerShell
 source .venv/bin/activate            # macOS / Linux
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 cp .env.example .env                 # then add your API key to .env
 ```
 
-`.env` is gitignored. Never commit a key.
+`.env` is gitignored. Never commit a key. The install is about 1 GB, mostly PyTorch (CPU build).
 
-Commands:
+Build and search the index of the target repository (the clone must be at the pinned commit in `repos/polar/config.json`):
 
 ```
-python -m src.indexing.build --repo /path/to/target-repo   # build the index, once per repository
+python -m backend.validate_config --repo polar      # read-only check of config and rules
+python -m backend.indexing.download --repo polar    # once: fetch the embedding model (~99 MB) into data/models/
+python -m backend.indexing.build --repo polar       # build data/index/polar/
+python -m backend.indexing.search --repo polar --query "select(Order)" -k 5
+python -m pytest backend                            # backend tests (no model or clone needed)
+```
+
+Only the download step uses the network. Building and searching run offline on the CPU. Everything in `data/` is gitignored.
+
+**Planned, not available yet**
+
+```
 python eval/harness.py --dataset all                       # compute all metrics
 ```
 
