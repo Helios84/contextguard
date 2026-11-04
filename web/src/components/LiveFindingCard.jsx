@@ -1,6 +1,8 @@
 // One finding from a real check: the rule, the explanation, the snippet
 // lines it is about, and the repository code cited as evidence. Accept and
 // Dismiss are saved in the backend's decision log; Dismiss needs a reason.
+// For a diff, `hunk` is the part of the diff the finding is in: its lines
+// carry new-file line numbers, and the added ones are highlighted.
 import { FileCode } from 'lucide-react';
 import { useState } from 'react';
 import Badge from './Badge.jsx';
@@ -58,7 +60,7 @@ function EvidenceCard({ item }) {
   );
 }
 
-export default function LiveFindingCard({ finding, snippetLines, repoLabel, decision, onDecide }) {
+export default function LiveFindingCard({ finding, snippetLines, hunk = null, repoLabel, decision, onDecide }) {
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
@@ -66,8 +68,12 @@ export default function LiveFindingCard({ finding, snippetLines, repoLabel, deci
 
   const start = finding.snippet_start_line;
   const end = finding.snippet_end_line;
-  const location = lineRange(start, end);
-  const view = excerpt(snippetLines, 1, start, end);
+  const lines = lineRange(start, end);
+  const location = hunk ? `${finding.path} · ${lines}` : lines;
+  const view = hunk
+    ? excerpt(hunk.lines.map((line) => line.text), hunk.start_line, start, end)
+    : excerpt(snippetLines, 1, start, end);
+  const added = hunk ? new Set(hunk.lines.filter((line) => line.added).map((line) => line.number)) : null;
 
   async function save(choice, why) {
     setSaving(true);
@@ -100,12 +106,13 @@ export default function LiveFindingCard({ finding, snippetLines, repoLabel, deci
       <p className="finding__explanation">{finding.explanation}</p>
 
       <section className="finding__section">
-        <h3 className="finding__label">In your snippet</h3>
+        <h3 className="finding__label">{hunk ? 'In your diff' : 'In your snippet'}</h3>
         <CodePanel
           code={view.code}
           firstLine={view.firstLine}
-          title={`Checked snippet · ${location.toLowerCase()}`}
+          title={hunk ? `${finding.path} · ${lines.toLowerCase()} (new file)` : `Checked snippet · ${lines.toLowerCase()}`}
           marks={rangeMarks(start, end, 'violation', finding.rule_id)}
+          addedLines={added}
         />
       </section>
 

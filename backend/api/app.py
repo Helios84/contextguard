@@ -3,7 +3,7 @@
     GET  /api/health      status of the default (or ?repo=) repository
     GET  /api/repos       repositories under repos/
     GET  /api/rules       rules of one repository (?repo=, default the first)
-    POST /api/check       check one snippet: one model call, validated findings
+    POST /api/check       check one snippet or one diff: one model call, validated findings
     POST /api/decisions   a reviewer's accept / dismiss on one finding
 
 Everything is loaded once (see services.py) and passed in, so tests can use
@@ -29,6 +29,8 @@ from starlette.exceptions import HTTPException
 from backend.api.safety import SafetyMiddleware
 from backend.api.schemas import CheckRequest, DecisionRequest
 from backend.api.services import RepoService, Services
+from backend.checking.diff_check import checkable, run_diff_check
+from backend.checking.diff_parser import parse_diff
 from backend.checking.model import redact
 from backend.checking.pipeline import (
     MAX_SNIPPET_BYTES,
@@ -43,7 +45,7 @@ from backend.checking.schemas import CheckResult
 
 # A JSON string can be up to about twice as long as the text it holds (escaped
 # quotes, backslashes, tabs and non-ASCII), so the body limit leaves room for
-# a snippet at the 20 KB limit plus the other fields.
+# a snippet or diff at the 20 KB limit plus the other fields.
 MAX_BODY_BYTES = 64_000
 REMEMBERED_CHECKS = 1000
 
@@ -219,8 +221,11 @@ def create_app(services: Services) -> FastAPI:
     @app.post("/api/check")
     def check(body: CheckRequest) -> dict[str, Any]:
         service = repo_service(body.repo)
-        try:
-            prepare_snippet(body.snippet)  # refuse bad input before anything else
+        try:  # refuse bad input before anything else; size limits come first
+            if body.diff is not None:
+                checkable(parse_diff(body.diff))
+            else:
+                prepare_snippet(body.snippet)
         except CheckError as exc:
             raise ApiError(STATUS_BY_REASON.get(exc.reason, 422), str(exc), exc.reason) from None
         if services.settings is None or services.client is None:
@@ -234,10 +239,13 @@ def create_app(services: Services) -> FastAPI:
             retriever = service.searcher.search
 
         check_id = uuid.uuid4().hex
+        run, code = (
+            (run_diff_check, body.diff) if body.diff is not None else (run_check, body.snippet)
+        )
         try:
-            result = run_check(
+            result = run(
                 service.repository,
-                body.snippet,
+                code,
                 settings=services.settings,
                 client=services.client,
                 retriever=retriever,

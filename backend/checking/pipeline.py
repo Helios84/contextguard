@@ -56,37 +56,46 @@ class CheckError(RuntimeError):
         self.reason = reason
 
 
-def prepare_snippet(data: bytes | str) -> list[str]:
-    """Snippet lines, or CheckError if it is empty, not UTF-8 text, or too large."""
+def prepare_text(data: bytes | str, what: str = "snippet") -> list[str]:
+    """Lines of pasted text, or CheckError if it is empty, not UTF-8 text, or too large.
+
+    `what` names the input in messages ("snippet" or "diff"); both have the
+    same limits.
+    """
     try:
         raw = data.encode("utf-8") if isinstance(data, str) else data
     except UnicodeEncodeError:  # e.g. a lone surrogate from a JSON "\ud800" escape
-        raise CheckError("The snippet is not valid UTF-8 text.", "input") from None
+        raise CheckError(f"The {what} is not valid UTF-8 text.", "input") from None
     if len(raw) > MAX_SNIPPET_BYTES:
         raise CheckError(
-            f"The snippet is {len(raw):,} bytes; the limit is {MAX_SNIPPET_BYTES:,} bytes.",
+            f"The {what} is {len(raw):,} bytes; the limit is {MAX_SNIPPET_BYTES:,} bytes.",
             "too_large",
         )
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise CheckError(
-            f"The snippet is not valid UTF-8 text (byte {exc.start}).", "input"
+            f"The {what} is not valid UTF-8 text (byte {exc.start}).", "input"
         ) from None
     if "\x00" in text:
-        raise CheckError("The snippet is not text (it contains NUL bytes).", "input")
+        raise CheckError(f"The {what} is not text (it contains NUL bytes).", "input")
     if _CONTROL.search(text):
-        raise CheckError("The snippet is not text (it contains control characters).", "input")
+        raise CheckError(f"The {what} is not text (it contains control characters).", "input")
     text = text.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n")
     if not text.strip():
-        raise CheckError("The snippet is empty.", "input")
+        raise CheckError(f"The {what} is empty.", "input")
     lines = text.split("\n")
     if len(lines) > MAX_SNIPPET_LINES:
         raise CheckError(
-            f"The snippet has {len(lines)} lines; the limit is {MAX_SNIPPET_LINES} lines.",
+            f"The {what} has {len(lines)} lines; the limit is {MAX_SNIPPET_LINES} lines.",
             "too_large",
         )
     return lines
+
+
+def prepare_snippet(data: bytes | str) -> list[str]:
+    """Snippet lines, or CheckError if it is empty, not UTF-8 text, or too large."""
+    return prepare_text(data, "snippet")
 
 
 def _sha256(text: str) -> str:
@@ -146,6 +155,17 @@ def _log_entry(
     return entry
 
 
+def require_pinned_commit(repo: Repository, head_reader: HeadReader) -> None:
+    """CheckError unless the clone is at the pinned commit."""
+    pinned = repo.config.pinned_commit
+    head = head_reader(repo.clone_path)
+    if head != pinned:
+        found = "could not be read" if head is None else f"is at {head[:12]}"
+        raise CheckError(
+            f"The clone at {repo.clone_path} {found}; it must be at the pinned commit {pinned[:12]}."
+        )
+
+
 def run_check(
     repo: Repository,
     snippet: bytes | str,
@@ -167,13 +187,8 @@ def run_check(
     retrieval = retriever is not None
 
     # 2. Clone at the pinned commit, so reference line numbers are right.
+    require_pinned_commit(repo, head_reader)
     pinned = repo.config.pinned_commit
-    head = head_reader(repo.clone_path)
-    if head != pinned:
-        found = "could not be read" if head is None else f"is at {head[:12]}"
-        raise CheckError(
-            f"The clone at {repo.clone_path} {found}; it must be at the pinned commit {pinned[:12]}."
-        )
 
     # 3. Evidence.
     try:

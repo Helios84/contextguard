@@ -8,7 +8,10 @@ Bookkeeping rules:
   on a violation case and not a "clean_ok" on a clean case;
 - every rate uses all cases of its kind as the denominator, errors included;
 - "unclear" cases are kept out of the quality numbers and reported on their
-  own; tokens, cost, latency and errors still count every call.
+  own; tokens, cost, latency and errors still count every call;
+- "detected" counts validated findings only. "raised" also counts findings
+  the model made that validation dropped, to show what the model noticed
+  even when it could not back it with evidence.
 """
 
 from __future__ import annotations
@@ -22,15 +25,17 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from eval.dataset import Case
+from eval.modes import Mode
 
-Mode = Literal["retrieval_on", "retrieval_off"]
-MODES: tuple[Mode, Mode] = ("retrieval_on", "retrieval_off")
 Outcome = Literal[
     "detected", "missed", "clean_ok", "false_alarm", "unclear_finding", "unclear_no_finding",
     "error",
 ]
 CORRECT: frozenset[str] = frozenset({"detected", "clean_ok"})
 LINE_TOLERANCE = 2  # expected_lines are approximate
+
+# Runs of one evaluation: mode -> case id -> run.
+Runs = dict[Mode, dict[str, "CaseRun"]]
 
 
 class _Strict(BaseModel):
@@ -77,6 +82,7 @@ class CaseRun(_Strict):
     error: str | None = None
     findings: list[FindingRecord] = []
     dropped: list[DroppedRecord] = []
+    reference_blocks: int = 0  # evidence blocks from rules.json shown to the model
     retrieved: list[RetrievedRef] = []
     excluded: list[RetrievedRef] = []  # left out by leave-one-out (source cases only)
     self_retrieved: bool | None = None  # source cases: retrieval returned the case's own lines
@@ -101,6 +107,11 @@ def outcome(case: Case, run: CaseRun) -> Outcome:
     return "false_alarm" if run.findings else "clean_ok"
 
 
+def raised_rules(run: CaseRun) -> set[str]:
+    """Rules the model named, whether or not the finding survived validation."""
+    return {f.rule_id for f in run.findings} | {d.rule_id for d in run.dropped if d.rule_id}
+
+
 def located(case: Case, run: CaseRun) -> bool:
     """Detected, and a finding for each expected rule overlaps expected_lines."""
     if outcome(case, run) != "detected" or case.expected_lines is None:
@@ -117,6 +128,11 @@ def wrong_rule_findings(case: Case, run: CaseRun) -> list[FindingRecord]:
     return [f for f in run.findings if f.rule_id not in case.expected_rules]
 
 
+def is_evidence_reason(reason: str) -> bool:
+    """True when a finding was dropped because its evidence was missing or not real."""
+    return reason == "no evidence cited" or reason.startswith("evidence")
+
+
 def describe(run: CaseRun) -> str:
     """One short line: what a run reported."""
     if run.status == "error":
@@ -131,8 +147,9 @@ def describe(run: CaseRun) -> str:
             for f in run.findings
         )
     if run.dropped:
+        named = ", ".join(sorted({d.rule_id or "?" for d in run.dropped}))
         reasons = "; ".join(sorted({d.reason for d in run.dropped}))
-        text += f" ({len(run.dropped)} dropped: {reasons})"
+        text += f" ({len(run.dropped)} dropped, {named}: {reasons})"
     return text
 
 
@@ -191,6 +208,7 @@ def mode_metrics(
     clean_findings = sum(len(runs[c.id].findings) for c in clean)
     wrong_rule = sum(len(wrong_rule_findings(c, runs[c.id])) for c in violation)
     detected = sum(outcomes[c.id] == "detected" for c in violation)
+    raised = sum(set(c.expected_rules) <= raised_rules(runs[c.id]) for c in violation)
     clean_ok = sum(outcomes[c.id] == "clean_ok" for c in clean)
     input_tokens = sum(r.input_tokens for r in all_runs)
     output_tokens = sum(r.output_tokens for r in all_runs)
@@ -204,9 +222,11 @@ def mode_metrics(
         "detected": detected,
         "detection_rate": _rate(detected, len(violation)),
         "located": sum(located(c, runs[c.id]) for c in violation),
+        "raised_before_validation": raised,
         "clean_cases": len(clean),
         "clean_ok": clean_ok,
         "clean_cases_with_findings": sum(outcomes[c.id] == "false_alarm" for c in clean),
+        "clean_cases_raised_before_validation": sum(bool(raised_rules(runs[c.id])) for c in clean),
         "false_alarms": {
             "findings_on_clean_cases": clean_findings,
             "wrong_rule_findings_on_violation_cases": wrong_rule,
@@ -221,6 +241,7 @@ def mode_metrics(
             "model_findings": kept + len(dropped),
             "kept": kept,
             "dropped": len(dropped),
+            "dropped_for_evidence": sum(is_evidence_reason(d.reason) for d in dropped),
             "pass_rate": _rate(kept, kept + len(dropped)),
             "dropped_by_reason": dict(Counter(reason_kind(d.reason) for d in dropped)),
             "kept_citations_by_source": dict(cited),
@@ -234,37 +255,34 @@ def mode_metrics(
     }
 
 
-# ---- both modes -------------------------------------------------------------
+# ---- across modes -----------------------------------------------------------
 
 
-def per_rule(
-    rule_ids: Iterable[str], cases: Sequence[Case], runs: dict[Mode, dict[str, CaseRun]]
-) -> list[dict[str, Any]]:
+def per_rule(rule_ids: Iterable[str], cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     scored = [c for c in cases if not c.is_unclear]
     rows = []
     for rule in rule_ids:
         expecting = [c for c in scored if rule in c.expected_rules]
         row: dict[str, Any] = {"rule_id": rule, "cases": len(expecting)}
-        for mode in MODES:
+        for mode, by_case in runs.items():
             row[f"detected_{mode}"] = sum(
-                rule in {f.rule_id for f in runs[mode][c.id].findings} for c in expecting
+                rule in {f.rule_id for f in by_case[c.id].findings} for c in expecting
             )
+            row[f"raised_{mode}"] = sum(rule in raised_rules(by_case[c.id]) for c in expecting)
             row[f"false_alarms_{mode}"] = sum(
-                f.rule_id == rule for c in scored for f in wrong_rule_findings(c, runs[mode][c.id])
+                f.rule_id == rule for c in scored for f in wrong_rule_findings(c, by_case[c.id])
             )
         rows.append(row)
     return rows
 
 
-def per_difficulty(
-    cases: Sequence[Case], runs: dict[Mode, dict[str, CaseRun]]
-) -> list[dict[str, Any]]:
+def per_difficulty(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     rows = []
     for difficulty in dict.fromkeys(c.difficulty for c in cases):
         group = [c for c in cases if c.difficulty == difficulty]
         row: dict[str, Any] = {"difficulty": difficulty, "cases": len(group)}
-        for mode in MODES:
-            outcomes = [outcome(c, runs[mode][c.id]) for c in group]
+        for mode, by_case in runs.items():
+            outcomes = [outcome(c, by_case[c.id]) for c in group]
             # An unclear case has no right answer to count.
             row[f"correct_{mode}"] = (
                 None if difficulty == "unclear" else sum(o in CORRECT for o in outcomes)
@@ -274,41 +292,36 @@ def per_difficulty(
     return rows
 
 
-def disagreements(
-    cases: Sequence[Case], runs: dict[Mode, dict[str, CaseRun]]
-) -> list[dict[str, Any]]:
-    """Cases where the two modes reach a different outcome or name different rules."""
+def disagreements(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
+    """Cases where the modes reach different outcomes or name different rules."""
     rows = []
     for case in cases:
-        on, off = runs["retrieval_on"][case.id], runs["retrieval_off"][case.id]
-        on_outcome, off_outcome = outcome(case, on), outcome(case, off)
-        same_rules = {f.rule_id for f in on.findings} == {f.rule_id for f in off.findings}
-        if on_outcome == off_outcome and same_rules:
+        by_mode = {mode: by_case[case.id] for mode, by_case in runs.items()}
+        outcomes = {mode: outcome(case, run) for mode, run in by_mode.items()}
+        rule_sets = {frozenset(f.rule_id for f in run.findings) for run in by_mode.values()}
+        if len(set(outcomes.values())) == 1 and len(rule_sets) == 1:
             continue
         rows.append(
             {
                 "case_id": case.id,
                 "expected_rules": case.expected_rules,
-                "outcome_retrieval_on": on_outcome,
-                "outcome_retrieval_off": off_outcome,
-                "explanation": f"on: {describe(on)}; off: {describe(off)}",
+                "outcomes": outcomes,
+                "explanation": "; ".join(f"{m}: {describe(r)}" for m, r in by_mode.items()),
             }
         )
     return rows
 
 
-def unclear_cases(
-    cases: Sequence[Case], runs: dict[Mode, dict[str, CaseRun]]
-) -> list[dict[str, Any]]:
+def unclear_cases(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     """What the model said on each unclear case, per mode."""
     rows = []
     for case in cases:
         if not case.is_unclear:
             continue
-        row: dict[str, Any] = {"case_id": case.id, "note": case.note}
-        for mode in MODES:
-            run = runs[mode][case.id]
-            row[mode] = {
+        row: dict[str, Any] = {"case_id": case.id, "note": case.note, "modes": {}}
+        for mode, by_case in runs.items():
+            run = by_case[case.id]
+            row["modes"][mode] = {
                 "outcome": outcome(case, run),
                 "said": describe(run),
                 "findings": [

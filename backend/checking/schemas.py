@@ -55,6 +55,16 @@ class ModelOutput(_Strict):
     findings: list[ModelFinding]
 
 
+class ModelDiffFinding(ModelFinding):
+    """A finding on a diff: line numbers are those of the file's new version."""
+
+    path: str = Field(description="Path of the changed file, copied exactly from the diff.")
+
+
+class ModelDiffOutput(_Strict):
+    findings: list[ModelDiffFinding]
+
+
 # ---- Evidence given to the model -------------------------------------------
 
 
@@ -129,3 +139,51 @@ class CheckResult(_Strict):
     @property
     def retrieved(self) -> list[EvidenceBlock]:
         return [b for b in self.evidence if b.source == "retrieved"]
+
+
+# ---- What a diff check reports ----------------------------------------------
+# Line numbers (snippet_start_line, snippet_end_line, DiffLineOut.number) are
+# those of the new version of the file named by `path`.
+
+
+class ReportedDiffFinding(ReportedFinding):
+    path: str
+
+
+class DroppedDiffFinding(DroppedFinding):
+    path: str | None
+
+
+class DiffLineOut(_Strict):
+    number: int
+    text: str
+    added: bool
+
+
+class DiffHunkOut(_Strict):
+    start_line: int
+    end_line: int
+    lines: list[DiffLineOut]
+
+
+class DiffFileOut(_Strict):
+    path: str
+    old_path: str | None  # set for a renamed file
+    status: Literal["modified", "added", "renamed"]
+    added_lines: int
+    hunks: list[DiffHunkOut]
+
+
+class SkippedDiffFile(_Strict):
+    path: str
+    reason: str
+
+
+class DiffCheckResult(CheckResult):
+    """A diff check: findings name their file; snippet_lines counts all shown lines."""
+
+    input: Literal["diff"] = "diff"
+    findings: list[ReportedDiffFinding]
+    dropped: list[DroppedDiffFinding]
+    files: list[DiffFileOut]
+    skipped: list[SkippedDiffFile]

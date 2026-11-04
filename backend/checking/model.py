@@ -80,9 +80,10 @@ def make_client(settings: Settings) -> Client:
     )
 
 
-def output_schema() -> dict[str, Any]:
-    """ModelOutput as a JSON schema the structured-output API accepts."""
-    return anthropic.transform_schema(ModelOutput)
+def output_schema(output: type[BaseModel] = ModelOutput) -> dict[str, Any]:
+    """The output model (ModelOutput, or ModelDiffOutput for a diff) as a JSON
+    schema the structured-output API accepts."""
+    return anthropic.transform_schema(output)
 
 
 @dataclass(frozen=True)
@@ -161,7 +162,9 @@ def parse_response(response: Any) -> tuple[list[dict[str, Any]], Usage]:
     return data["findings"], usage
 
 
-def call_model(client: Client, settings: Settings, prompt: Prompt) -> ModelAnswer:
+def call_model(
+    client: Client, settings: Settings, prompt: Prompt, output: type[BaseModel] = ModelOutput
+) -> ModelAnswer:
     started = time.perf_counter()
     try:
         response = client.messages.create(
@@ -169,7 +172,7 @@ def call_model(client: Client, settings: Settings, prompt: Prompt) -> ModelAnswe
             max_tokens=MAX_TOKENS,
             system=prompt.system,
             messages=[{"role": "user", "content": prompt.user}],
-            output_config={"format": {"type": "json_schema", "schema": output_schema()}},
+            output_config={"format": {"type": "json_schema", "schema": output_schema(output)}},
         )
     except Exception as exc:  # every SDK and transport error becomes one safe line
         message, reason = _error_message(exc, settings)

@@ -15,9 +15,24 @@ class _Strict(BaseModel):
 
 
 class CheckRequest(_Strict):
+    """Exactly one of snippet or diff."""
+
     repo: str = Field(pattern=REPO_NAME, description="Folder name under repos/.")
-    snippet: str = Field(description="The code to check. It is only read, never run.")
+    snippet: str | None = Field(
+        default=None, description="The code to check. It is only read, never run."
+    )
+    diff: str | None = Field(
+        default=None,
+        description="A unified diff (as from git diff); its added lines are checked. "
+        "It is only read, never applied or run.",
+    )
     retrieval: bool = Field(default=True, description="Add similar code from the index.")
+
+    @model_validator(mode="after")
+    def _exactly_one_input(self) -> CheckRequest:
+        if (self.snippet is None) == (self.diff is None):
+            raise ValueError("Send exactly one of snippet or diff.")
+        return self
 
 
 class DecisionRequest(_Strict):

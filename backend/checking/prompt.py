@@ -9,6 +9,10 @@ tag) cannot pass for part of the prompt's structure.
 
 With retrieval off, the prompt is identical except that the retrieved-code
 section says "(none)".
+
+A diff check uses the same system prompt plus DIFF_NOTES, and its user
+message shows each changed file in its own <file path="..."> block, with the
+line numbers of the file's new version and a "+" on every added line.
 """
 
 from __future__ import annotations
@@ -16,9 +20,13 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from backend.config import Rule
 from backend.checking.schemas import EvidenceBlock
+
+if TYPE_CHECKING:  # a runtime import would be circular
+    from backend.checking.diff_parser import DiffFile
 
 ROLE_AND_PRINCIPLES = """\
 You check a code snippet against a fixed list of written conventions of the \
@@ -54,6 +62,22 @@ clear but depends on a reasonable reading of the rule, "low" otherwise.
 
 Answer with JSON only, matching the given schema."""
 
+DIFF_NOTES = """\
+This check is for a diff. Instead of one snippet, the user message shows the \
+changed Python files of the diff, each in a <file> block with its path in the \
+project. Every shown line starts with its line number in the NEW version of \
+the file and a marker: "+" for a line the change adds, a space for an \
+unchanged context line. Context lines are shown only to help you read the \
+added lines. Wherever the principles above say "snippet", read "the added \
+lines of a file":
+- Report a finding only for code on added lines. Never report something that \
+appears only in context lines.
+- Every finding names its file in "path", copied exactly from the <file> \
+block, and cites line numbers as shown for that file. Its quote is copied \
+from added lines.
+- The path tells you where the code lives in the project. Use it for rules \
+that depend on the kind of file, for example a service or a repository module."""
+
 
 @dataclass(frozen=True)
 class Prompt:
@@ -79,8 +103,11 @@ def format_rule(rule: Rule) -> str:
     return "\n".join(parts)
 
 
-def system_prompt(label: str, rules: list[Rule]) -> str:
+def system_prompt(label: str, rules: list[Rule], notes: str = "") -> str:
+    """The system prompt; `notes` (DIFF_NOTES for a diff) goes before the rules."""
     head = ROLE_AND_PRINCIPLES.format(label=label, count=len(rules))
+    if notes:
+        head += "\n\n" + notes
     return head + "\n\n<rules>\n" + "\n\n".join(format_rule(r) for r in rules) + "\n</rules>"
 
 
@@ -126,3 +153,41 @@ def build_prompt(
     label: str, rules: list[Rule], snippet_lines: list[str], evidence: list[EvidenceBlock]
 ) -> Prompt:
     return Prompt(system_prompt(label, rules), user_message(snippet_lines, evidence))
+
+
+def format_file(file: DiffFile) -> str:
+    """One changed file: its hunks, each line as "<new line number> <+ or space> | <code>"."""
+    width = len(str(max(line.number for line in file.lines)))
+    attrs = [f'path="{file.path}"', f'status="{file.status}"']
+    if file.old_path:
+        attrs.append(f'old_path="{file.old_path}"')
+    hunks = [
+        f'<hunk lines="{hunk.start_line}-{hunk.end_line}">\n'
+        + "\n".join(
+            f"{line.number:>{width}} {'+' if line.added else ' '} | {line.text}"
+            for line in hunk.lines
+        )
+        + "\n</hunk>"
+        for hunk in file.hunks
+    ]
+    return f"<file {' '.join(attrs)}>\n" + "\n".join(hunks) + "\n</file>"
+
+
+def diff_user_message(files: list[DiffFile], evidence: list[EvidenceBlock]) -> str:
+    reference = [b for b in evidence if b.source == "reference"]
+    retrieved = [b for b in evidence if b.source == "retrieved"]
+    return "\n\n".join(
+        [
+            "Check the added lines of this diff against the rules. The line number "
+            "and the marker before each line are not part of the code.",
+            "<diff>\n" + "\n\n".join(format_file(f) for f in files) + "\n</diff>",
+            _section("reference_examples", reference),
+            _section("retrieved_code", retrieved),
+        ]
+    )
+
+
+def build_diff_prompt(
+    label: str, rules: list[Rule], files: list[DiffFile], evidence: list[EvidenceBlock]
+) -> Prompt:
+    return Prompt(system_prompt(label, rules, DIFF_NOTES), diff_user_message(files, evidence))

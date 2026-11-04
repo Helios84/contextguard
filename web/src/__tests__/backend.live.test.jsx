@@ -1,10 +1,10 @@
 // Live mode (VITE_BACKEND_MODE=live, set by the "live" test project in
 // vite.config.js). fetch is replaced by a fake backend with fictional data,
 // so no request leaves the test.
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_LIVE } from '../api/backend.js';
-import { LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
+import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { STORAGE_KEY } from '../state/liveHistoryStore.js';
 import { goTo, renderApp } from './renderApp.jsx';
 
@@ -282,21 +282,199 @@ describe('live mode', () => {
     expect(within(card).getByRole('button', { name: 'Accept' })).toBeTruthy();
   });
 
-  it('labels the diff and pull request tabs as demo data', async () => {
+  it('labels only the pull request tab as demo data', async () => {
     const fetchMock = fakeBackend();
     await renderConnected();
-    fireEvent.click(screen.getByRole('tab', { name: /Paste diff/ }));
-    expect(screen.getByRole('tab', { name: /Paste diff/ }).textContent).toContain('Demo data');
+    expect(screen.getByRole('tab', { name: /Paste diff/ }).textContent).not.toContain('Demo data');
+    fireEvent.click(screen.getByRole('tab', { name: /Pick pull request/ }));
     expect(screen.getByRole('tab', { name: /Pick pull request/ }).textContent).toContain('Demo data');
-    expect(screen.getByText(/Demo data: the diff and pull request tabs show mock results/)).toBeTruthy();
+    expect(screen.getByText(/Demo data: the pull request tab shows mock results/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    await screen.findAllByRole('article');
-    expect(screen.getByText('These results are mock data, not a real check.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Pull request selection arrives in a later phase');
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/check')).toBe(false);
+  });
+});
+
+// ---- Paste diff in live mode ------------------------------------------------
+
+const SERVICE_PATH = 'src/gift_card/service.py';
+const UTILS_PATH = 'src/gift_card/utils.py';
+
+function diffLines(start, texts, added) {
+  return texts.map((text, i) => ({ number: start + i, text, added: added.includes(start + i) }));
+}
+
+// The parsed files of LIVE_SAMPLE_DIFF as the backend returns them, plus a second file.
+const DIFF_FILES = [
+  {
+    path: SERVICE_PATH,
+    old_path: null,
+    status: 'modified',
+    added_lines: 9,
+    hunks: [
+      {
+        start_line: 1,
+        end_line: 7,
+        lines: diffLines(1, ['import uuid', '', 'from sqlalchemy import select', '', 'from .models import GiftCard', 'from .postgres import AsyncSession', 'from .repository import GiftCardRepository'], [3, 4]),
+      },
+      {
+        start_line: 11,
+        end_line: 23,
+        lines: diffLines(
+          11,
+          [
+            '    async def get(self, session, id):',
+            '        repository = GiftCardRepository.from_session(session)',
+            '        return await repository.get_by_id(id)',
+            '',
+            '    async def get_by_code(self, session, code):',
+            '        statement = select(GiftCard).where(',
+            '            GiftCard.code == code, GiftCard.deleted_at.is_(None)',
+            '        )',
+            '        result = await session.execute(statement)',
+            '        return result.scalar_one_or_none()',
+            '',
+            '',
+            'gift_card = GiftCardService()',
+          ],
+          [14, 15, 16, 17, 18, 19, 20],
+        ),
+      },
+    ],
+  },
+  {
+    path: UTILS_PATH,
+    old_path: 'src/gift_card/helpers.py',
+    status: 'renamed',
+    added_lines: 1,
+    hunks: [{ start_line: 40, end_line: 42, lines: diffLines(40, ['def code_of(card):', '    return card.code.upper()', ''], [41]) }],
+  },
+];
+
+function diffFinding(path, ruleId, ruleName, start, end) {
+  return { ...finding(ruleId, ruleName, start, end), path };
+}
+
+function diffResult(findings) {
+  return {
+    ...checkResult(findings),
+    input: 'diff',
+    snippet_lines: 23,
+    files: DIFF_FILES,
+    skipped: [{ path: 'README.md', reason: 'not a Python file' }],
+  };
+}
+
+const DIFF_ONE_FINDING = diffResult([diffFinding(SERVICE_PATH, 'R1', 'Queries only in repository files', 16, 19)]);
+
+async function runSampleDiff() {
+  fireEvent.click(screen.getByRole('tab', { name: /Paste diff/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Load sample diff' }));
+  expect(screen.getByLabelText('Diff to check').value).toBe(LIVE_SAMPLE_DIFF);
+  fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+}
+
+function markedLines(element, kind) {
+  return [...element.querySelectorAll(`.code-line--${kind}`)].map((el) => Number(el.dataset.line));
+}
+
+describe('live mode: Paste diff', () => {
+  it('sends the diff and groups the findings by file', async () => {
+    const fetchMock = fakeBackend({ check: DIFF_ONE_FINDING });
+    await renderConnected();
+    await runSampleDiff();
+    expect(await screen.findByText('Checked against 5 project rules · 1 finding · 8.2 s')).toBeTruthy();
+    expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', diff: LIVE_SAMPLE_DIFF, retrieval: true }]);
+    expect(screen.getByText(/^Diff · 2 files checked · example\/shop — main/)).toBeTruthy();
+    expect(screen.queryByText('These results are mock data, not a real check.')).toBeNull();
+
+    // The first file: its new path, both hunks, the added lines highlighted.
+    const service = screen.getByRole('region', { name: `File ${SERVICE_PATH}` });
+    expect(within(service).getByRole('heading', { name: SERVICE_PATH })).toBeTruthy();
+    expect(within(service).getByText('Modified · 9 added lines · 1 finding')).toBeTruthy();
+    const hunkPanel = within(service).getByText(`${SERVICE_PATH} · lines 11–23 of the new file`).closest('figure');
+    expect(markedLines(hunkPanel, 'added')).toEqual([14, 15, 16, 17, 18, 19, 20]);
+    expect(markedLines(hunkPanel, 'violation')).toEqual([16, 17, 18, 19]);
+    const importPanel = within(service).getByText(`${SERVICE_PATH} · lines 1–7 of the new file`).closest('figure');
+    expect(markedLines(importPanel, 'added')).toEqual([3, 4]);
+
+    // The finding sits under its file, with new-file line numbers and evidence.
+    const card = within(service).getByRole('article', { name: `Finding at ${SERVICE_PATH} · Lines 16–19` });
+    expect(within(card).getByText('In your diff')).toBeTruthy();
+    const cardPanel = within(card).getByText(`${SERVICE_PATH} · lines 16–19 (new file)`).closest('figure');
+    expect(markedLines(cardPanel, 'violation')).toEqual([16, 17, 18, 19]);
+    expect(cardPanel.textContent).toContain('statement = select(GiftCard).where(');
+    expect(within(card).getByText('shop/coupon/service.py:76-76')).toBeTruthy();
+    expect(within(card).getByText('Reference example · cited line 76')).toBeTruthy();
+
+    // The second file has no finding; the skipped file is listed.
+    const utils = screen.getByRole('region', { name: `File ${UTILS_PATH}` });
+    expect(within(utils).getByText('Renamed from src/gift_card/helpers.py · 1 added line · 0 findings')).toBeTruthy();
+    expect(within(utils).queryAllByRole('article')).toHaveLength(0);
+    expect(screen.getByRole('region', { name: 'Skipped files' }).textContent).toContain('README.md · not a Python file');
+    expect(screen.getByText(/Only the 5 rules listed on/)).toBeTruthy();
+  });
+
+  it('says "No confident finding" and still shows the checked files', async () => {
+    fakeBackend({ check: diffResult([]) });
+    await renderConnected();
+    await runSampleDiff();
+    expect(await screen.findByText('No confident finding.')).toBeTruthy();
+    expect(screen.getByText('Checked against 5 project rules · 0 findings · 8.2 s')).toBeTruthy();
+    expect(screen.getByText('Checked against 5 project rules. Other issues are not covered.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: `File ${SERVICE_PATH}` })).toBeTruthy();
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+  });
+
+  it('shows the backend message when the diff cannot be checked', async () => {
+    const detail = 'The diff has no added lines in Python files, so there is nothing to check (1 file skipped).';
+    fakeBackend({ check: () => reply({ detail, code: 'input' }, 422) });
+    await renderConnected();
+    await runSampleDiff();
+    expect(await screen.findByText(detail)).toBeTruthy();
+    expect(screen.getByText('Check did not run')).toBeTruthy();
+  });
+
+  it('saves decisions by the finding index across files and lists the check as Diff', async () => {
+    const result = diffResult([
+      diffFinding(SERVICE_PATH, 'R1', 'Queries only in repository files', 16, 19),
+      diffFinding(UTILS_PATH, 'R3', 'Service aliases', 41, 41),
+    ]);
+    const fetchMock = fakeBackend({ check: result });
+    await renderConnected();
+    await runSampleDiff();
+    const utils = await screen.findByRole('region', { name: `File ${UTILS_PATH}` });
+    const card = within(utils).getByRole('article', { name: `Finding at ${UTILS_PATH} · Line 41` });
+    fireEvent.click(within(card).getByRole('button', { name: 'Accept' }));
+    expect(await within(card).findByText('Accepted')).toBeTruthy();
+    expect(calls(fetchMock, '/api/decisions')).toEqual([
+      { check_id: 'f'.repeat(32), finding_index: 1, decision: 'accept' },
+    ]);
 
     goTo('History');
-    await waitFor(() => expect(screen.getAllByTestId('history-row')[0].textContent).toContain('Diff · Demo data'));
+    const [row] = screen.getAllByTestId('history-row');
+    expect(row.textContent).toContain('Diff');
+    expect(row.textContent).not.toContain('Demo data');
+    expect(row.textContent).toContain(`${SERVICE_PATH}, ${UTILS_PATH}`);
+    expect(within(row).getByTestId('accepted-count').textContent).toBe('1');
+
+    // After a reload the diff check opens again, grouped by file.
+    cleanup();
+    await renderConnected('/history');
+    fireEvent.click(within(screen.getAllByTestId('history-row')[0]).getByRole('button', { name: 'View' }));
+    const reopened = screen.getByRole('region', { name: `File ${UTILS_PATH}` });
+    expect(within(reopened).getByText('Accepted')).toBeTruthy();
+  });
+
+  it('keeps the Run check button off while a diff check runs', async () => {
+    fakeBackend({ check: () => new Promise(() => {}) });
+    await renderConnected();
+    await runSampleDiff();
+    expect(screen.getByText('Checking against 5 project rules…')).toBeTruthy();
+    goTo('New check');
+    expect(screen.getByRole('button', { name: 'Run check' }).disabled).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 // Start screen: choose the input, then run a check against the project rules.
-// In live mode the snippet tab runs a real check; the diff and pull request
-// tabs stay on mock data and say so.
+// In live mode the snippet and diff tabs run a real check; the pull request
+// tab stays on mock data and says so.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { START_COMMAND } from '../api/backend.js';
@@ -8,7 +8,7 @@ import Badge from '../components/Badge.jsx';
 import DemoControls from '../components/DemoControls.jsx';
 import Hero from '../components/Hero.jsx';
 import StatsRow from '../components/StatsRow.jsx';
-import { LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
+import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { PULL_REQUESTS, REPOSITORIES, SAMPLE_DIFF, SAMPLE_SNIPPET } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
 import { totalDecisions } from '../state/historyEntries.js';
@@ -21,9 +21,9 @@ const TABS = [
 ];
 
 const PR_LATER = 'Pull request selection arrives in a later phase. For this demo, paste the diff instead.';
-const DEMO_TABS_NOTE = 'Demo data: the diff and pull request tabs show mock results in this phase. Only Paste snippet runs a real check.';
+const DEMO_TABS_NOTE = 'Demo data: the pull request tab shows mock results in this phase. Paste snippet and Paste diff run real checks.';
 const SENT_NOTE = {
-  live: 'Snippets are sent to the Anthropic API for checking.',
+  live: 'Snippets and diffs are sent to the Anthropic API for checking.',
   mock: 'Demo: nothing is sent. Live checks send snippets to the Anthropic API.',
 };
 
@@ -57,10 +57,15 @@ export default function NewCheck() {
     inputRef.current?.focus({ preventScroll: true });
   }, [focusRequest]);
 
-  const liveSnippet = isLive && inputMode === 'snippet';
-  const ruleCount = liveSnippet ? (backend.health?.rules_checked ?? 0) : enabledRules.length;
+  // The snippet and diff tabs run real checks in live mode.
+  const liveInput = isLive && inputMode !== 'pr';
+  const ruleCount = liveInput ? (backend.health?.rules_checked ?? 0) : enabledRules.length;
   const code = drafts[inputMode] ?? '';
-  const samples = { snippet: isLive ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET, diff: SAMPLE_DIFF };
+  const samples = {
+    snippet: isLive ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET,
+    diff: isLive ? LIVE_SAMPLE_DIFF : SAMPLE_DIFF,
+  };
+  const sampleLabel = isLive && inputMode === 'diff' ? 'Load sample diff' : 'Load sample';
 
   function changeTab(id) {
     state.setInputMode(id);
@@ -83,13 +88,13 @@ export default function NewCheck() {
   }
 
   function runCheck() {
-    if (liveSnippet && backend.status !== 'connected') {
+    if (liveInput && backend.status !== 'connected') {
       setMessage({
         tone: 'warning',
         text: `The backend is not reachable, so the check cannot run. Start it with: ${START_COMMAND}`,
         action: 'retry',
       });
-    } else if (!liveSnippet && !repoIndexed) {
+    } else if (!liveInput && !repoIndexed) {
       setMessage({
         tone: 'warning',
         text: 'This repository is not indexed yet. ContextGuard needs the index to find examples from the project’s own files, so the check cannot run until indexing finishes.',
@@ -97,7 +102,7 @@ export default function NewCheck() {
       });
     } else if (inputMode === 'pr') {
       setMessage({ tone: 'info', text: PR_LATER, action: 'diff' });
-    } else if (!liveSnippet && ruleCount === 0) {
+    } else if (!liveInput && ruleCount === 0) {
       setMessage({ tone: 'warning', text: 'All rules are turned off. Turn on at least one rule on the Rules screen.', action: 'rules' });
     } else if (!code.trim()) {
       const what = inputMode === 'diff' ? 'a unified diff' : 'a code snippet';
@@ -152,7 +157,7 @@ export default function NewCheck() {
               </select>
             )}
           </label>
-          {liveSnippet ? (
+          {liveInput ? (
             <LiveRepoBadge backend={backend} />
           ) : repoIndexed ? (
             <Badge tone="success">Repository indexed · {ruleCount} rules loaded</Badge>
@@ -172,12 +177,12 @@ export default function NewCheck() {
               onClick={() => changeTab(tab.id)}
             >
               {tab.label}
-              {isLive && tab.id !== 'snippet' && <span className="tab__tag">Demo data</span>}
+              {isLive && tab.id === 'pr' && <span className="tab__tag">Demo data</span>}
             </button>
           ))}
         </div>
 
-        {isLive && inputMode !== 'snippet' && (
+        {isLive && inputMode === 'pr' && (
           <p className="notice notice--warning">{DEMO_TABS_NOTE}</p>
         )}
 
@@ -203,7 +208,7 @@ export default function NewCheck() {
               <span>{inputMode === 'diff' ? 'Unified diff' : 'Python snippet'}</span>
               <span className="editor__actions">
                 <button type="button" className="button button--text" onClick={() => editDraft(samples[inputMode])}>
-                  Load sample
+                  {sampleLabel}
                 </button>
                 <button type="button" className="button button--text" onClick={() => editDraft('')}>
                   Clear
@@ -217,7 +222,7 @@ export default function NewCheck() {
               value={code}
               onChange={(event) => editDraft(event.target.value)}
               spellCheck={false}
-              rows={inputMode === 'diff' ? 13 : liveSnippet ? 16 : 8}
+              rows={liveInput ? 16 : inputMode === 'diff' ? 13 : 8}
               placeholder={inputMode === 'diff' ? 'Paste a unified diff here' : 'Paste a code snippet here'}
             />
           </div>
@@ -258,11 +263,13 @@ export default function NewCheck() {
 
         <div className="panel__footer">
           <span className="hint">
-            {liveSnippet
-              ? `Checks ${ruleCount} project rules. The snippet is sent to the Anthropic API for checking. Other issues are not covered.`
-              : `Checks ${ruleCount} project rules. Other issues are not covered.`}
+            {!liveInput
+              ? `Checks ${ruleCount} project rules. Other issues are not covered.`
+              : inputMode === 'diff'
+                ? `Checks ${ruleCount} project rules on the added lines of Python files. The diff is sent to the Anthropic API for checking. Other issues are not covered.`
+                : `Checks ${ruleCount} project rules. The snippet is sent to the Anthropic API for checking. Other issues are not covered.`}
           </span>
-          <button type="button" className="button button--primary" onClick={runCheck} disabled={liveSnippet && liveRunning}>
+          <button type="button" className="button button--primary" onClick={runCheck} disabled={liveInput && liveRunning}>
             Run check
           </button>
         </div>

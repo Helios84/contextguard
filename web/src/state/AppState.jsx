@@ -2,13 +2,13 @@
 //
 // Mock mode (the default, and the Vercel site): every check uses mock data,
 // and everything is kept in memory only, so a page refresh resets the demo.
-// Live mode (VITE_BACKEND_MODE=live): the snippet tab runs a real check
-// through the backend; the diff and pull request tabs stay on mock data.
+// Live mode (VITE_BACKEND_MODE=live): the snippet and diff tabs run a real
+// check through the backend; the pull request tab stays on mock data.
 // Live checks and their decisions are also saved in this browser (see
 // liveHistoryStore.js), so History survives a reload.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { backend, IS_LIVE } from '../api/backend.js';
-import { LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
+import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import {
   ANALYZE_DELAY_MS,
   FINDINGS,
@@ -54,7 +54,7 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
   const [inputMode, setInputMode] = useState('snippet');
   const [drafts, setDrafts] = useState({
     snippet: IS_LIVE ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET,
-    diff: SAMPLE_DIFF,
+    diff: IS_LIVE ? LIVE_SAMPLE_DIFF : SAMPLE_DIFF,
   });
   const [currentCheck, setCurrentCheck] = useState(null);
   const [resultsView, setResultsView] = useState('findings');
@@ -134,13 +134,14 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
   }, []);
 
   // A real check through the backend: one request, one model call.
+  // inputType is 'snippet' or 'diff'.
   const runLiveCheck = useCallback(
-    (code) => {
+    (inputType, code) => {
       checkCounter.current += 1;
       const check = {
         id: `check-${checkCounter.current}`,
         live: true,
-        inputType: 'snippet',
+        inputType,
         code: code.replace(/\r\n?/g, '\n'),
         repo: selectedRepo,
         ranAt: new Date(),
@@ -152,17 +153,19 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
       setLiveRunning(true);
       const replace = (next) => setCurrentCheck((current) => (current?.id === check.id ? next : current));
       backend
-        .check({ repo: selectedRepo, snippet: code, retrieval: true })
+        .check({ repo: selectedRepo, [inputType]: code, retrieval: true })
         .then((result) => {
           const done = { ...check, status: 'done', result };
           liveChecks.set(check.id, done);
           replace(done);
+          // A diff is summed up by the files it checked, not by its "diff --git" line.
+          const files = inputType === 'diff' ? (result.files ?? []).map((file) => file.path) : [];
           setHistory((list) => [
             {
               id: check.id,
               time: check.ranAt,
-              inputType: 'snippet',
-              summary: firstLine(code),
+              inputType,
+              summary: files.length ? files.join(', ') : firstLine(code),
               findings: result.findings.length,
               check: done,
             },
@@ -179,7 +182,7 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
   // Runs a mock check. A diff without a hunk header is treated as unreadable.
   const runCheck = useCallback(
     ({ inputType, code }) => {
-      if (IS_LIVE && inputType === 'snippet') return runLiveCheck(code);
+      if (IS_LIVE && inputType !== 'pr') return runLiveCheck(inputType, code);
       checkCounter.current += 1;
       const readable = inputType !== 'diff' || /^@@ /m.test(code);
       const enabledIds = new Set(enabledRules.map((rule) => rule.id));

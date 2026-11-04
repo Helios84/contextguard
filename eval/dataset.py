@@ -10,7 +10,9 @@ lists cases. Each case is either
   every snippet starts with the same file-role hint. Target-repository code is
   never copied into this project.
 
-expected_lines are snippet line numbers (line 1 = first line sent to the model).
+expected_lines are snippet line numbers with the path hint (line 1 = the path
+comment). Without the hint (path_hint=False) the comment is not sent, and
+without_path_hint() moves every expected line up by one to match.
 Difficulty "unclear" marks a case whose label is debatable; it is reported on
 its own and kept out of the main rates.
 """
@@ -18,6 +20,7 @@ its own and kept out of the main rates.
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -29,6 +32,7 @@ from backend.indexing.chunking import ChunkingError, read_source
 CASES_FILE = PROJECT_ROOT / "eval" / "cases" / "cases.json"
 
 Difficulty = Literal["obvious", "subtle", "clean", "injection", "real", "unclear"]
+PATH_HINT = re.compile(r"^# \S+\.py$")  # the first line of every snippet file
 
 
 class DatasetError(RuntimeError):
@@ -128,12 +132,35 @@ def _inside(base: Path, relative: str) -> Path:
     return target
 
 
-def snippet_text(case: Case, cases_dir: Path, repo: Repository) -> str:
-    """The snippet for one case. Source cases are read from the clone each time,
-    with a path comment in front, so their snippet line 1 is that comment."""
+def without_path_hint(case_set: CaseSet) -> CaseSet:
+    """The same cases with expected_lines moved up one line, for snippets sent
+    without their first-line path comment."""
+    cases = []
+    for case in case_set.cases:
+        if case.expected_lines is not None:
+            first, last = case.expected_lines
+            if first < 2:
+                raise DatasetError(f"Case {case.id}: expected_lines point at the path comment.")
+            case = case.model_copy(update={"expected_lines": (first - 1, last - 1)})
+        cases.append(case)
+    return case_set.model_copy(update={"cases": cases})
+
+
+def snippet_text(case: Case, cases_dir: Path, repo: Repository, path_hint: bool = True) -> str:
+    """The snippet for one case. Source cases are read from the clone each time.
+
+    With path_hint, every snippet's line 1 is a "# <path>" comment (snippet
+    files have it; source cases get it added). Without it, that line is left out.
+    """
     try:
         if case.file is not None:
-            return read_source(_inside(cases_dir, case.file))
+            text = read_source(_inside(cases_dir, case.file))
+            if path_hint:
+                return text
+            first, _, rest = text.partition("\n")
+            if not PATH_HINT.match(first):
+                raise DatasetError(f"Case {case.id}: {case.file} does not start with a path comment.")
+            return rest
         assert case.source is not None
         lines = read_source(_inside(repo.clone_path, case.source.path)).split("\n")
     except ChunkingError as exc:
@@ -144,4 +171,5 @@ def snippet_text(case: Case, cases_dir: Path, repo: Repository) -> str:
             f"Case {case.id}: {src.path} has {len(lines)} lines; "
             f"the case needs lines {src.start_line}-{src.end_line}."
         )
-    return "\n".join([f"# {src.path}", *lines[src.start_line - 1 : src.end_line]])
+    selected = lines[src.start_line - 1 : src.end_line]
+    return "\n".join([f"# {src.path}", *selected] if path_hint else selected)

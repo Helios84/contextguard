@@ -22,7 +22,7 @@ from backend.checking.pipeline import prepare_snippet
 from backend.config import PROJECT_ROOT, Repository, load_repository, load_rules
 from backend.indexing.chunking import Chunk
 from backend.indexing.store import Hit
-from eval.dataset import CASES_FILE, Case, CaseSet, load_cases, snippet_text
+from eval.dataset import CASES_FILE, PATH_HINT, Case, CaseSet, load_cases, snippet_text
 from eval.metrics import (
     CaseRun,
     FindingRecord,
@@ -168,13 +168,13 @@ def q1_finding(start: int, end: int, quote: str) -> dict[str, Any]:
 class MarkerClient:
     """Answers from markers in the <snippet> section of the prompt.
 
-    answers maps (marker, retrieval_on) to findings; errors maps a marker to an
-    exception raised instead.
+    answers maps (marker, mode) to findings, with the mode read from the prompt;
+    errors maps a marker to an exception raised instead.
     """
 
     def __init__(
         self,
-        answers: dict[tuple[str, bool], list[dict[str, Any]]] | None = None,
+        answers: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
         errors: dict[str, Exception] | None = None,
     ) -> None:
         self.answers = answers or {}
@@ -186,13 +186,18 @@ class MarkerClient:
         self.calls.append(kwargs)
         user = kwargs["messages"][0]["content"]
         snippet = user.split("<snippet>")[1].split("</snippet>")[0]
-        retrieval_on = "<retrieved_code>\n(none)" not in user
+        if "<retrieved_code>\n(none)" not in user:
+            mode = "full"
+        elif "<reference_examples>\n(none)" in user:
+            mode = "rules_only"
+        else:
+            mode = "reference_only"
         for marker, error in self.errors.items():
             if marker in snippet:
                 raise error
         findings: list[dict[str, Any]] = []
-        for (marker, on), items in self.answers.items():
-            if marker in snippet and on == retrieval_on:
+        for (marker, wanted), items in self.answers.items():
+            if marker in snippet and wanted == mode:
                 findings = items
         return SimpleNamespace(
             stop_reason="end_turn",
@@ -239,11 +244,17 @@ def at_pinned(_: Path) -> str:
     return COMMIT
 
 
-def evaluate(repo: Repository, cases_file: Path, client: MarkerClient, tmp_path: Path):
+def evaluate(
+    repo: Repository,
+    cases_file: Path,
+    client: MarkerClient,
+    tmp_path: Path,
+    modes: tuple[str, ...] = ("reference_only", "full"),
+):
     case_set = load_cases(cases_file, repo)
     snippets = prepare(repo, case_set, cases_file.parent, at_pinned)
     runs = run_eval(
-        repo, case_set, snippets,
+        repo, case_set, snippets, modes=modes,
         settings=SETTINGS, client=client, retriever=retriever, run_stamp="test",
         head_reader=at_pinned, log_path=tmp_path / "checks.jsonl",
         progress_path=tmp_path / "progress.jsonl", echo=lambda _: None,
@@ -264,13 +275,13 @@ def _finding(rule: str, start: int, end: int) -> FindingRecord:
                          explanation="x", evidence=[])
 
 
-def _ok(case_id: str, *findings: FindingRecord, mode: str = "retrieval_on", **kw: Any) -> CaseRun:
+def _ok(case_id: str, *findings: FindingRecord, mode: str = "full", **kw: Any) -> CaseRun:
     return CaseRun(case_id=case_id, mode=mode, status="ok", findings=list(findings),
                    input_tokens=1000, output_tokens=100, model_latency_ms=kw.pop("ms", 1000),
                    total_ms=1200, **kw)
 
 
-def _err(case_id: str, mode: str = "retrieval_on") -> CaseRun:
+def _err(case_id: str, mode: str = "full") -> CaseRun:
     return CaseRun(case_id=case_id, mode=mode, status="error", error_reason="timeout",
                    error="The model call timed out.", total_ms=500)
 
@@ -330,27 +341,29 @@ def test_model_error_is_never_a_correct_answer() -> None:
     assert m["no_confident_finding"] == 0  # an error is not "No confident finding"
     assert m["model_errors"] == 2 and m["model_errors_by_reason"] == {"timeout": 2}
     assert m["cost_usd"] is None  # unknown price: no made-up number
-    table = per_difficulty([violation, clean], {"retrieval_on": runs, "retrieval_off": runs})
-    assert all(row["correct_retrieval_on"] == 0 for row in table)
+    table = per_difficulty([violation, clean], {"full": runs, "reference_only": runs})
+    assert all(row["correct_full"] == 0 for row in table)
 
 
 def test_per_rule_and_disagreements() -> None:
     cases = [_case("a", ["R1"], [1, 2]), _case("d", [], None, "clean")]
     runs = {
-        "retrieval_on": {"a": _ok("a", _finding("R1", 1, 1)), "d": _ok("d")},
-        "retrieval_off": {
-            "a": _ok("a", mode="retrieval_off"),
-            "d": _ok("d", _finding("R1", 3, 3), mode="retrieval_off"),
+        "full": {"a": _ok("a", _finding("R1", 1, 1)), "d": _ok("d")},
+        "reference_only": {
+            "a": _ok("a", mode="reference_only"),
+            "d": _ok("d", _finding("R1", 3, 3), mode="reference_only"),
         },
     }
     rows = {r["rule_id"]: r for r in per_rule(["R1", "R2"], cases, runs)}
-    assert rows["R1"] == {"rule_id": "R1", "cases": 1, "detected_retrieval_on": 1,
-                          "detected_retrieval_off": 0, "false_alarms_retrieval_on": 0,
-                          "false_alarms_retrieval_off": 1}
+    assert rows["R1"] == {"rule_id": "R1", "cases": 1,
+                          "detected_full": 1, "raised_full": 1,
+                          "false_alarms_full": 0,
+                          "detected_reference_only": 0, "raised_reference_only": 0,
+                          "false_alarms_reference_only": 1}
     assert rows["R2"]["cases"] == 0
     diff = disagreements(cases, runs)
     assert [d["case_id"] for d in diff] == ["a", "d"]
-    assert diff[0]["explanation"] == "on: R1 line 1; off: no confident finding"
+    assert diff[0]["explanation"] == "full: R1 line 1; reference_only: no confident finding"
 
 
 # ---- cases ------------------------------------------------------------------
@@ -409,6 +422,7 @@ def test_project_cases_file_is_valid() -> None:
         if case.file is not None:
             text = (CASES_FILE.parent / case.file).read_text(encoding="utf-8")
             assert len(prepare_snippet(text)) >= (case.expected_lines or (1, 1))[1]
+            assert PATH_HINT.match(text.split("\n")[0]), case.file
         else:
             assert case.source is not None  # location only; the schema forbids code
 
@@ -421,9 +435,9 @@ def test_run_eval_two_calls_per_case_and_only_retrieval_differs(
 ) -> None:
     client = MarkerClient(
         answers={
-            ("V-MARK", True): [q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")],
-            ("LEGACY-MARK", True): [q1_finding(4, 4, "result = await session.execute(select(Legacy))")],
-            ("LEGACY-MARK", False): [q1_finding(4, 4, "result = await session.execute(select(Legacy))")],
+            ("V-MARK", "full"): [q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")],
+            ("LEGACY-MARK", "full"): [q1_finding(4, 4, "result = await session.execute(select(Legacy))")],
+            ("LEGACY-MARK", "reference_only"): [q1_finding(4, 4, "result = await session.execute(select(Legacy))")],
         }
     )
     case_set, runs = evaluate(repo, cases_file, client, tmp_path)
@@ -431,21 +445,21 @@ def test_run_eval_two_calls_per_case_and_only_retrieval_differs(
     assert len(client.calls) == 2 * len(case_set.cases)  # no retries, no extra calls
     systems = {c["system"] for c in client.calls}
     assert len(systems) == 1  # same rules and instructions in both modes
-    on_user, off_user = client.calls[0]["messages"][0]["content"], client.calls[1]["messages"][0]["content"]
+    off_user, on_user = client.calls[0]["messages"][0]["content"], client.calls[1]["messages"][0]["content"]
     assert "<retrieved_code>\n(none)" in off_user and "shop/order/service.py" in on_user
     assert on_user.split("<retrieved_code>")[0] == off_user.split("<retrieved_code>")[0]
 
-    assert outcome(case_set.cases[0], runs["retrieval_on"]["v1"]) == "detected"
-    assert outcome(case_set.cases[0], runs["retrieval_off"]["v1"]) == "missed"
-    assert outcome(case_set.cases[1], runs["retrieval_on"]["c1"]) == "clean_ok"
+    assert outcome(case_set.cases[0], runs["full"]["v1"]) == "detected"
+    assert outcome(case_set.cases[0], runs["reference_only"]["v1"]) == "missed"
+    assert outcome(case_set.cases[1], runs["full"]["c1"]) == "clean_ok"
     # Leave-one-out: only the source case loses its own chunk; fictional cases keep it.
-    legacy_on = runs["retrieval_on"]["legacy"]
+    legacy_on = runs["full"]["legacy"]
     assert [(e.path, e.start_line) for e in legacy_on.excluded] == [("shop/legacy/service.py", 4)]
     assert [r.path for r in legacy_on.retrieved] == ["shop/order/service.py"]
     assert legacy_on.self_retrieved is False
-    assert "shop/legacy/service.py" in [r.path for r in runs["retrieval_on"]["v1"].retrieved]
-    assert runs["retrieval_on"]["v1"].excluded == []
-    assert runs["retrieval_off"]["legacy"].excluded == []
+    assert "shop/legacy/service.py" in [r.path for r in runs["full"]["v1"].retrieved]
+    assert runs["full"]["v1"].excluded == []
+    assert runs["reference_only"]["legacy"].excluded == []
     lines = (tmp_path / "progress.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 6
 
@@ -456,7 +470,7 @@ def test_failed_call_is_recorded_not_retried(
     client = MarkerClient(errors={"CLEAN-MARK": RuntimeError("boom")})
     case_set, runs = evaluate(repo, cases_file, client, tmp_path)
     assert len(client.calls) == 6
-    for mode in ("retrieval_on", "retrieval_off"):
+    for mode in ("full", "reference_only"):
         run = runs[mode]["c1"]
         assert run.status == "error" and run.error_reason == "failed"
         assert outcome(case_set.cases[1], run) == "error"
@@ -485,15 +499,16 @@ def test_clone_at_wrong_commit_fails_before_any_call(repo: Repository, cases_fil
 
 def _report(repo: Repository, cases_file: Path, tmp_path: Path) -> dict[str, Any]:
     quote = "result = await session.execute(select(Legacy))"
-    client = MarkerClient(answers={("LEGACY-MARK", True): [q1_finding(4, 4, quote)]})
+    client = MarkerClient(answers={("LEGACY-MARK", "full"): [q1_finding(4, 4, quote)]})
     case_set, runs = evaluate(repo, cases_file, client, tmp_path)
     meta = {
         "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
         "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
-        "rules_checked": 2, "rule_ids": ["Q1", "Q2"], "system_prompt_sha256": "0" * 64,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"], "system_prompt_sha256": {"reference_only": "0" * 64, "full": "0" * 64},
         "retrieval_top_k": 5, "index": {"chunk_count": 1},
         "cases_file": {"path": "cases.json", "sha256": "1" * 64},
-        "path_hint": "Every snippet starts with a path comment.",
+        "path_hint_used": True,
+        "path_hint": "on: every snippet starts with a path comment.",
         "leave_one_out": "Same-file overlapping chunks are left out.",
     }
     return build_report(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs,
@@ -611,11 +626,112 @@ def test_unclear_case_is_kept_out_of_the_main_rates() -> None:
     assert m["evidence"]["kept"] == 2
     assert outcome(cases[2], on["u"]) == "unclear_finding"
 
-    off = {k: v.model_copy(update={"mode": "retrieval_off"}) for k, v in on.items()}
-    runs = {"retrieval_on": on, "retrieval_off": off}
+    off = {k: v.model_copy(update={"mode": "reference_only"}) for k, v in on.items()}
+    runs = {"full": on, "reference_only": off}
     rows = {r["difficulty"]: r for r in per_difficulty(cases, runs)}
-    assert rows["unclear"]["correct_retrieval_on"] is None
-    assert [r["rule_id"] for r in per_rule(["R2"], cases, runs) if r["false_alarms_retrieval_on"]] == []
+    assert rows["unclear"]["correct_full"] is None
+    assert [r["rule_id"] for r in per_rule(["R2"], cases, runs) if r["false_alarms_full"]] == []
     said = unclear_cases(cases, runs)
-    assert said[0]["case_id"] == "u" and said[0]["retrieval_on"]["said"] == "R2 line 9"
-    assert said[0]["retrieval_on"]["findings"][0]["explanation"] == "x"
+    assert said[0]["case_id"] == "u" and said[0]["modes"]["full"]["said"] == "R2 line 9"
+    assert said[0]["modes"]["full"]["findings"][0]["explanation"] == "x"
+
+
+# ---- modes and path hint ------------------------------------------------------
+
+
+def test_parse_modes_keeps_the_standard_order() -> None:
+    from eval.modes import parse_modes
+
+    assert parse_modes("full, rules_only") == ("rules_only", "full")
+    with pytest.raises(ValueError, match="Unknown mode"):
+        parse_modes("full,retrieval_on")
+
+
+def test_rules_only_shows_no_project_code_and_drops_unbacked_findings(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval.modes import ALL_MODES
+
+    finding = q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")
+    client = MarkerClient(answers={("V-MARK", m): [finding] for m in ALL_MODES})
+    case_set, runs = evaluate(repo, cases_file, client, tmp_path, modes=ALL_MODES)
+
+    assert len(client.calls) == 3 * len(case_set.cases)
+    assert len({c["system"] for c in client.calls}) == 1  # same rules and instructions
+    rules_user = client.calls[0]["messages"][0]["content"]
+    assert "<reference_examples>\n(none)" in rules_user
+    assert "<retrieved_code>\n(none)" in rules_user
+    assert "CouponRepository" not in rules_user  # no project code at all
+
+    v1 = {m: runs[m]["v1"] for m in ALL_MODES}
+    assert v1["rules_only"].reference_blocks == 0 and v1["reference_only"].reference_blocks == 2
+    # Evidence validation is unchanged: E1 does not exist in rules_only, so it is dropped.
+    assert v1["rules_only"].findings == []
+    assert "was not provided in the prompt" in v1["rules_only"].dropped[0].reason
+    assert [f.rule_id for f in v1["reference_only"].findings] == ["Q1"]
+
+    m = mode_metrics(case_set.cases, runs["rules_only"], None)
+    assert m["detected"] == 0 and m["raised_before_validation"] == 1
+    assert m["evidence"]["dropped_for_evidence"] == 1
+    assert outcome(case_set.cases[0], v1["rules_only"]) == "missed"  # raised is not detected
+
+    meta = {
+        "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
+        "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"],
+        "system_prompt_sha256": {mode: "0" * 64 for mode in ALL_MODES},
+        "retrieval_top_k": 5, "index": {}, "cases_file": {"path": "c.json", "sha256": "1" * 64},
+        "path_hint_used": False, "path_hint": "off", "leave_one_out": "on",
+    }
+    report = build_report(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs,
+                          price=None)
+    md = render_markdown(report)
+    assert "## What the differences mean" in md
+    assert "**rules_only → reference_only**" in md and "**reference_only → full**" in md
+    assert "Raised by the model before validation" in md
+    assert "Path hint off" in md
+
+
+def test_rules_only_is_eval_only_and_leaves_the_repository_unchanged(repo: Repository) -> None:
+    from backend.checking.prompt import system_prompt
+    from eval.modes import mode_repo
+
+    stripped = mode_repo(repo, "rules_only")
+    assert all(not r.examples for r in stripped.rules.rules)
+    assert all(r.examples for r in repo.rules.rules)  # the original is untouched
+    assert system_prompt("x", stripped.rules.rules) == system_prompt("x", repo.rules.rules)
+    assert mode_repo(repo, "full") is repo
+
+
+def test_no_path_hint_removes_the_comment_and_moves_expected_lines(
+    repo: Repository, tmp_path: Path
+) -> None:
+    from eval.dataset import DatasetError, without_path_hint
+
+    folder = tmp_path / "hinted"
+    folder.mkdir()
+    (folder / "h1.py").write_text("# shop/coupon/service.py\n" + VIOLATION_PY, encoding="utf-8")
+    (folder / "bare.py").write_text(CLEAN_PY, encoding="utf-8")
+    data = {"repo": "demo", "cases": [
+        {"id": "h1", "file": "h1.py", "expected_rules": ["Q1"], "expected_lines": [4, 5],
+         "difficulty": "obvious", "note": "n"},
+        {"id": "legacy", "source": {"path": "shop/legacy/service.py", "start_line": 3,
+         "end_line": 6}, "expected_rules": ["Q1"], "expected_lines": [4, 4],
+         "difficulty": "real", "note": "n"},
+        {"id": "bare", "file": "bare.py", "expected_rules": [], "expected_lines": None,
+         "difficulty": "clean", "note": "n"},
+    ]}
+    (folder / "cases.json").write_text(json.dumps(data), encoding="utf-8")
+    case_set = load_cases(folder / "cases.json", repo)
+    h1, legacy, bare = case_set.cases
+
+    assert snippet_text(h1, folder, repo, path_hint=False) == VIOLATION_PY
+    assert snippet_text(h1, folder, repo).startswith("# shop/coupon/service.py\n")
+    no_hint = snippet_text(legacy, folder, repo, path_hint=False).split("\n")
+    assert no_hint[0] == "class LegacyService:" and no_hint[2].endswith("# LEGACY-MARK")
+    with pytest.raises(DatasetError, match="path comment"):
+        snippet_text(bare, folder, repo, path_hint=False)
+
+    shifted = {c.id: c.expected_lines for c in without_path_hint(case_set).cases}
+    assert shifted == {"h1": (3, 4), "legacy": (3, 3), "bare": None}
+    assert h1.expected_lines == (4, 5)  # the loaded cases are not changed

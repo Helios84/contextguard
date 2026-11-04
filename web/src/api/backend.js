@@ -58,7 +58,9 @@ export const backend = {
   health: (repo) => request(repo ? `/health?repo=${encodeURIComponent(repo)}` : '/health'),
   repos: () => request('/repos'),
   rules: (repo) => request(`/rules?repo=${encodeURIComponent(repo)}`),
-  check: ({ repo, snippet, retrieval = true }) => request('/check', { repo, snippet, retrieval }),
+  // Exactly one of snippet or diff.
+  check: ({ repo, snippet, diff, retrieval = true }) =>
+    request('/check', diff === undefined ? { repo, snippet, retrieval } : { repo, diff, retrieval }),
   decide: ({ checkId, findingIndex, decision, reason }) =>
     request('/decisions', { check_id: checkId, finding_index: findingIndex, decision, reason }),
 };
