@@ -1,0 +1,439 @@
+"""Run the labelled cases through the check pipeline, with retrieval on and off.
+
+Usage:
+    python -m eval.run --repo <name> [--cases eval/cases/cases.json] [--dry-run]
+
+Every case is checked once per mode with the Stage 3 pipeline (run_check):
+the same prompt, except that with retrieval off the retrieved-code section
+is "(none)". That is two paid model calls per case, with no retries. For a
+case read from the target clone, retrieval leaves out the chunks of that
+same file that overlap the case's lines (see eval/leave_one_out.py).
+
+Writes eval/results/<YYYY-MM-DD_HHMM>.json and .md. Existing results files
+are never overwritten. While running, one line per finished call goes to
+data/eval/<stamp>.jsonl, so nothing paid for is lost if the run stops.
+
+--dry-run builds every prompt (retrieval included, all local) and prints a
+rough cost estimate without calling the model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from backend.checking.model import (
+    MODEL_VAR,
+    Client,
+    ModelCallError,
+    Settings,
+    load_settings,
+    make_client,
+    redact,
+)
+from backend.checking.pipeline import CHECK_LOG, CheckError, prepare_snippet, run_check
+from backend.checking.prompt import build_prompt, system_prompt
+from backend.checking.schemas import CheckResult
+from backend.indexing.store import Hit
+from backend.config import DATA_DIR, PROJECT_ROOT, Repository, list_repositories, read_json
+from backend.config import load_repository
+from backend.indexing.search import SearchError, open_searcher
+from backend.retrieval.evidence import TOP_K, EvidenceError, Retriever, build_evidence
+from backend.validate_config import read_git_head
+from eval.dataset import CASES_FILE, Case, CaseSet, DatasetError, file_sha256, load_cases
+from eval.dataset import snippet_text
+from eval.leave_one_out import LeaveOneOut
+from eval.metrics import (
+    MODES,
+    CaseRun,
+    DroppedRecord,
+    EvidenceRef,
+    FindingRecord,
+    Mode,
+    RetrievedRef,
+    describe,
+    outcome,
+)
+from eval.results import (
+    RESULTS_DIR,
+    ResultsExist,
+    build_report,
+    ensure_new,
+    render_markdown,
+    result_paths,
+    stamp,
+    write_new,
+)
+
+PRICES_FILE = Path(__file__).resolve().parent / "prices.json"
+PROGRESS_DIR = DATA_DIR / "eval"
+# Failures that would repeat on every call: stop instead of spending more.
+FATAL_REASONS = frozenset({"auth", "not_configured", "model_not_found"})
+# Dry-run estimate only. Earlier logged checks used about 1 token per 2 prompt
+# characters (numbered code lines plus the output schema).
+CHARS_PER_TOKEN = 2.0
+DRY_RUN_OUTPUT_TOKENS = 300  # per call; past checks used 10-260
+
+HeadReader = Callable[[Path], str | None]
+Echo = Callable[[str], None]
+
+
+class EvalError(RuntimeError):
+    pass
+
+
+# ---- setup ------------------------------------------------------------------
+
+
+def load_price(model: str, path: Path = PRICES_FILE) -> dict[str, Any] | None:
+    """List price for a model: exact entry, else the longest family prefix, else None."""
+    data = read_json(path)
+    models: dict[str, dict[str, float]] = data["models"]
+    if model in models:
+        return {"model": model, **models[model], "basis": f"{model} list price ({data['as_of']})"}
+    family = sorted((m for m in models if model.startswith(m)), key=len, reverse=True)
+    if not family:
+        return None
+    return {
+        "model": family[0],
+        **models[family[0]],
+        "basis": f"{family[0]} list price ({data['as_of']}); no exact entry for {model}, so "
+        "the nearest family price is used. Verify against the current price list.",
+    }
+
+
+def prepare(
+    repo: Repository, case_set: CaseSet, cases_dir: Path, head_reader: HeadReader
+) -> dict[str, str]:
+    """Snippet text per case id, after checking everything that can fail for free."""
+    pinned = repo.config.pinned_commit
+    head = head_reader(repo.clone_path)
+    if head != pinned:
+        found = "could not be read" if head is None else f"is at {head[:12]}"
+        raise EvalError(f"The clone at {repo.clone_path} {found}; it must be at {pinned[:12]}.")
+    snippets = {}
+    for case in case_set.cases:
+        text = snippet_text(case, cases_dir, repo)
+        try:
+            prepare_snippet(text)
+        except CheckError as exc:
+            raise EvalError(f"Case {case.id}: {exc}") from None
+        snippets[case.id] = text
+    return snippets
+
+
+def build_meta(
+    repo: Repository,
+    model: str,
+    cases_path: Path,
+    index_meta: Mapping[str, Any],
+    created_at: datetime,
+) -> dict[str, Any]:
+    system = system_prompt(repo.config.label, repo.rules.rules)
+    try:
+        shown_path = cases_path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        shown_path = cases_path.name
+    return {
+        "created_at": created_at.isoformat(timespec="seconds"),
+        "stamp": stamp(created_at),
+        "repo": repo.config.name,
+        "repo_label": repo.config.label,
+        "pinned_commit": repo.config.pinned_commit,
+        "model": model,
+        "rules_checked": len(repo.rules.rules),
+        "rule_ids": [r.id for r in repo.rules.rules],
+        "system_prompt_sha256": hashlib.sha256(system.encode("utf-8")).hexdigest(),
+        "retrieval_top_k": TOP_K,
+        "index": {
+            key: index_meta.get(key)
+            for key in ("pinned_commit", "chunk_count", "file_count", "built_at", "embedding")
+        },
+        "cases_file": {"path": shown_path, "sha256": file_sha256(cases_path)},
+        "path_hint": "Every snippet starts with a comment naming its file path, as a hint "
+        "about the file's role (service, endpoint, repository, task).",
+        "leave_one_out": "For cases read from the target clone, retrieved chunks from the same "
+        "file that overlap the case's lines are left out; see each run's 'excluded'.",
+    }
+
+
+# ---- running ----------------------------------------------------------------
+
+
+def _refs(hits: list[Hit]) -> list[RetrievedRef]:
+    return [
+        RetrievedRef(
+            path=h.chunk.path, start_line=h.chunk.start_line, end_line=h.chunk.end_line,
+            name=h.chunk.name, score=round(h.score, 4),
+        )
+        for h in hits
+    ]
+
+
+def case_retriever(case: Case, retriever: Retriever) -> Retriever:
+    """The retriever for one case: leave-one-out for cases read from the clone."""
+    return retriever if case.source is None else LeaveOneOut(retriever, case.source)
+
+
+def _record(
+    case: Case, mode: Mode, result: CheckResult, total_ms: int, excluded: list[Hit]
+) -> CaseRun:
+    retrieved = result.retrieved
+    self_retrieved = None
+    if case.source is not None and mode == "retrieval_on":
+        src = case.source
+        self_retrieved = any(
+            b.path == src.path and b.start_line <= src.end_line and b.end_line >= src.start_line
+            for b in retrieved
+        )
+    return CaseRun(
+        case_id=case.id,
+        mode=mode,
+        status="ok",
+        findings=[
+            FindingRecord(
+                rule_id=f.rule_id,
+                start_line=f.snippet_start_line,
+                end_line=f.snippet_end_line,
+                confidence=f.confidence,
+                explanation=f.explanation,
+                evidence=[
+                    EvidenceRef(
+                        evidence_id=e.evidence_id,
+                        source=e.source,
+                        path=e.path,
+                        start_line=e.start_line,
+                        end_line=e.end_line,
+                    )
+                    for e in f.evidence
+                ],
+            )
+            for f in result.findings
+        ],
+        dropped=[
+            DroppedRecord(
+                rule_id=d.rule_id,
+                start_line=d.snippet_start_line,
+                end_line=d.snippet_end_line,
+                reason=d.reason,
+            )
+            for d in result.dropped
+        ],
+        retrieved=[
+            RetrievedRef(
+                path=b.path, start_line=b.start_line, end_line=b.end_line, name=b.name, score=b.score
+            )
+            for b in retrieved
+        ],
+        excluded=_refs(excluded),
+        self_retrieved=self_retrieved,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        model_latency_ms=result.latency_ms,
+        total_ms=total_ms,
+        prompt_sha256=result.prompt_sha256,
+    )
+
+
+def run_case(
+    repo: Repository,
+    case: Case,
+    snippet: str,
+    mode: Mode,
+    *,
+    settings: Settings,
+    client: Client,
+    retriever: Retriever,
+    head_reader: HeadReader,
+    log_path: Path | None,
+    check_id: str,
+) -> CaseRun:
+    """One check. A failure becomes an error record; it is never retried."""
+    started = time.perf_counter()
+    used = case_retriever(case, retriever) if mode == "retrieval_on" else None
+
+    def elapsed() -> int:
+        return round((time.perf_counter() - started) * 1000)
+
+    try:
+        result = run_check(
+            repo,
+            snippet,
+            settings=settings,
+            client=client,
+            retriever=used,
+            head_reader=head_reader,
+            log_path=log_path,
+            check_id=check_id,
+        )
+    except CheckError as exc:
+        return CaseRun(
+            case_id=case.id, mode=mode, status="error", error_reason=exc.reason,
+            error=redact(str(exc), settings), total_ms=elapsed(),
+        )
+    except Exception as exc:  # no stack trace: it could carry request details
+        return CaseRun(
+            case_id=case.id, mode=mode, status="error", error_reason="unexpected",
+            error=f"unexpected {type(exc).__name__}", total_ms=elapsed(),
+        )
+    excluded = used.excluded if isinstance(used, LeaveOneOut) else []
+    return _record(case, mode, result, elapsed(), excluded)
+
+
+def run_eval(
+    repo: Repository,
+    case_set: CaseSet,
+    snippets: Mapping[str, str],
+    *,
+    settings: Settings,
+    client: Client,
+    retriever: Retriever,
+    run_stamp: str,
+    head_reader: HeadReader = read_git_head,
+    log_path: Path | None = CHECK_LOG,
+    progress_path: Path | None = None,
+    echo: Echo = print,
+) -> dict[Mode, dict[str, CaseRun]]:
+    """Every case once per mode: exactly two model calls per case, no retries."""
+    runs: dict[Mode, dict[str, CaseRun]] = {m: {} for m in MODES}
+    total = len(case_set.cases) * len(MODES)
+    done = 0
+    for case in case_set.cases:
+        for mode in MODES:
+            record = run_case(
+                repo, case, snippets[case.id], mode,
+                settings=settings, client=client, retriever=retriever,
+                head_reader=head_reader, log_path=log_path,
+                check_id=f"eval-{run_stamp}-{case.id}-{mode}",
+            )
+            runs[mode][case.id] = record
+            done += 1
+            if progress_path is not None:
+                progress_path.parent.mkdir(parents=True, exist_ok=True)
+                with progress_path.open("a", encoding="utf-8", newline="\n") as f:
+                    f.write(record.model_dump_json() + "\n")
+            echo(f"[{done}/{total}] {case.id:<22} {mode:<14} {outcome(case, record):<11} "
+                 f"{describe(record)}")
+            if record.status == "error" and record.error_reason in FATAL_REASONS:
+                raise EvalError(f"Stopped: {record.error}")
+    return runs
+
+
+def dry_run(
+    repo: Repository,
+    case_set: CaseSet,
+    snippets: Mapping[str, str],
+    retriever: Retriever,
+    price: dict[str, Any] | None,
+    echo: Echo = print,
+) -> None:
+    """Build every prompt and print a rough token and cost estimate. No model call."""
+    total_chars = 0
+    calls = 0
+    for case in case_set.cases:
+        lines = prepare_snippet(snippets[case.id])
+        sizes = []
+        left_out = ""
+        for mode in MODES:
+            used = case_retriever(case, retriever) if mode == "retrieval_on" else None
+            evidence = build_evidence(repo, "\n".join(lines), used)
+            if isinstance(used, LeaveOneOut) and used.excluded:
+                left_out = "  left out: " + ", ".join(
+                    f"{h.chunk.path}:{h.chunk.start_line}-{h.chunk.end_line}"
+                    for h in used.excluded
+                )
+            prompt = build_prompt(repo.config.label, repo.rules.rules, lines, evidence)
+            chars = len(prompt.system) + len(prompt.user)
+            sizes.append(chars)
+            total_chars += chars
+            calls += 1
+        echo(f"{case.id:<22} prompt chars: on {sizes[0]:>6,}  off {sizes[1]:>6,}{left_out}")
+    input_tokens = round(total_chars / CHARS_PER_TOKEN)
+    output_tokens = calls * DRY_RUN_OUTPUT_TOKENS
+    echo(f"\n{calls} model calls; about {input_tokens:,} input and {output_tokens:,} output tokens.")
+    if price is None:
+        echo("No price known for this model; cost not estimated.")
+        return
+    usd = (input_tokens * price["input_per_mtok"] + output_tokens * price["output_per_mtok"]) / 1e6
+    echo(f"Estimated cost: about ${usd:.2f} (rough; {price['basis']})")
+
+
+# ---- command line -----------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--repo", required=True, help="folder name under repos/")
+    parser.add_argument("--cases", type=Path, default=CASES_FILE, help="cases file (JSON)")
+    parser.add_argument("--dry-run", action="store_true", help="estimate cost; no model call")
+    parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    if args.repo not in list_repositories():
+        listed = ", ".join(list_repositories()) or "none"
+        print(f"Unknown repository {args.repo!r}. Available: {listed}.", file=sys.stderr)
+        return 2
+
+    created_at = datetime.now().astimezone()
+    run_stamp = stamp(created_at)
+    json_path, md_path = result_paths(args.results_dir, run_stamp)
+    settings: Settings | None = None
+    try:
+        repo = load_repository(args.repo)
+        case_set = load_cases(args.cases, repo)
+        if not args.dry_run:
+            ensure_new([json_path, md_path])
+        snippets = prepare(repo, case_set, args.cases.parent, read_git_head)
+        searcher = open_searcher(args.repo)
+
+        if args.dry_run:
+            model = os.environ.get(MODEL_VAR, "").strip()
+            dry_run(repo, case_set, snippets, searcher.search, load_price(model) if model else None)
+            return 0
+
+        settings = load_settings()
+        client = make_client(settings)
+        price = load_price(settings.model)
+        meta = build_meta(repo, settings.model, args.cases, searcher.loaded.meta, created_at)
+        runs = run_eval(
+            repo, case_set, snippets,
+            settings=settings, client=client, retriever=searcher.search, run_stamp=run_stamp,
+            progress_path=PROGRESS_DIR / f"{run_stamp}.jsonl",
+        )
+        report = build_report(
+            meta=meta, rule_ids=meta["rule_ids"], cases=case_set.cases, runs=runs, price=price
+        )
+        write_new(json_path, json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        write_new(md_path, render_markdown(report))
+    except (
+        CheckError, DatasetError, EvalError, EvidenceError, ModelCallError, ResultsExist,
+        SearchError,
+    ) as exc:
+        message = redact(str(exc), settings) if settings else str(exc)
+        print(f"Evaluation failed: {message}", file=sys.stderr)
+        return 1
+    except (KeyError, OSError, ValueError) as exc:  # ValueError covers invalid JSON files
+        print(f"Evaluation failed: repos/{args.repo} could not be loaded: {exc}", file=sys.stderr)
+        return 1
+
+    on, off = report["modes"]["retrieval_on"], report["modes"]["retrieval_off"]
+    print(f"\nWrote {json_path.name} and {md_path.name} in {json_path.parent}")
+    for mode, m in (("retrieval on ", on), ("retrieval off", off)):
+        print(f"{mode}: {m['correct']}/{m['cases']} correct, detected {m['detected']}/"
+              f"{m['violation_cases']}, false alarms {m['false_alarms']['total']}, "
+              f"errors {m['model_errors']}")
+    return 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())
