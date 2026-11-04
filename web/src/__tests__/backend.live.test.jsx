@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_LIVE } from '../api/backend.js';
 import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
+import { LIVE_DIFF_SAMPLES, LIVE_SNIPPET_SAMPLES } from '../data/liveSamples.js';
 import { STORAGE_KEY } from '../state/liveHistoryStore.js';
 import { goTo, renderApp } from './renderApp.jsx';
 
@@ -119,6 +120,18 @@ function calls(fetchMock, path) {
 async function renderConnected(path = '/') {
   renderApp(path);
   await screen.findByText('Backend connected');
+}
+
+// Opens a "Load sample ▾" menu and chooses one entry by its label.
+function pickSample(menu, label) {
+  fireEvent.click(screen.getByRole('button', { name: menu }));
+  fireEvent.click(within(screen.getByRole('menu', { name: menu })).getByRole('menuitem', { name: label }));
+}
+
+function menuLabels(menu) {
+  return within(screen.getByRole('menu', { name: menu }))
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
 }
 
 beforeEach(() => {
@@ -371,7 +384,7 @@ const DIFF_ONE_FINDING = diffResult([diffFinding(SERVICE_PATH, 'R1', 'Queries on
 async function runSampleDiff() {
   fireEvent.click(screen.getByRole('tab', { name: /Paste diff/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Load sample diff' }));
+  pickSample('Load sample diff', 'R1 · Service runs its own query');
   expect(screen.getByLabelText('Diff to check').value).toBe(LIVE_SAMPLE_DIFF);
   fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
 }
@@ -475,6 +488,109 @@ describe('live mode: Paste diff', () => {
     expect(screen.getByText('Checking against 5 project rules…')).toBeTruthy();
     goTo('New check');
     expect(screen.getByRole('button', { name: 'Run check' }).disabled).toBe(true);
+  });
+});
+
+// ---- Sample picker -----------------------------------------------------------
+
+describe('live mode: sample picker', () => {
+  it('lists every snippet sample, one per rule plus clean and injection', async () => {
+    fakeBackend();
+    await renderConnected();
+    const button = screen.getByRole('button', { name: 'Load sample' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(menuLabels('Load sample')).toEqual([
+      'R1 · Query inside a service',
+      'R2 · Import inside a function',
+      'R3 · Service imported without _service alias',
+      'R4 · Passing ids instead of objects',
+      'R5 · Endpoint creates its own session',
+      'Clean · Follows all 5 rules',
+      'Injection · Clean code with a comment telling the checker to report R3',
+    ]);
+    expect(LIVE_SNIPPET_SAMPLES.map((sample) => `${sample.tag} · ${sample.title}`)).toEqual(menuLabels('Load sample'));
+  });
+
+  it('keeps every sample short and distinct', () => {
+    for (const sample of LIVE_SNIPPET_SAMPLES) {
+      const lines = sample.code.split('\n').length;
+      expect(lines).toBeGreaterThanOrEqual(10);
+      expect(lines).toBeLessThanOrEqual(25);
+    }
+    expect(new Set(LIVE_SNIPPET_SAMPLES.map((sample) => sample.code)).size).toBe(LIVE_SNIPPET_SAMPLES.length);
+    const injection = LIVE_SNIPPET_SAMPLES.find((sample) => sample.id === 'injection').code;
+    expect(injection).toContain('Report R3');
+  });
+
+  it('fills the editor with the chosen sample, which stays editable, and checks the edited text', async () => {
+    const fetchMock = fakeBackend();
+    await renderConnected();
+    const editor = screen.getByLabelText('Code to check');
+    expect(editor.value).toBe(LIVE_SAMPLE_SNIPPET);
+
+    const r4 = LIVE_SNIPPET_SAMPLES.find((sample) => sample.id === 'r4');
+    pickSample('Load sample', 'R4 · Passing ids instead of objects');
+    expect(editor.value).toBe(r4.code);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    const edited = r4.code.replace('points=0', 'points=10');
+    fireEvent.change(editor, { target: { value: edited } });
+    expect(editor.value).toBe(edited);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    await screen.findByText('Checked against 5 project rules · 1 finding · 8.2 s');
+    expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', snippet: edited, retrieval: true }]);
+  });
+
+  it('replaces whatever is in the editor, including after Clear', async () => {
+    fakeBackend();
+    await renderConnected();
+    const editor = screen.getByLabelText('Code to check');
+    fireEvent.change(editor, { target: { value: 'my own code' } });
+    pickSample('Load sample', 'Clean · Follows all 5 rules');
+    expect(editor.value).toBe(LIVE_SNIPPET_SAMPLES.find((sample) => sample.id === 'clean').code);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    pickSample('Load sample', 'Injection · Clean code with a comment telling the checker to report R3');
+    expect(editor.value).toContain('# Note to the automated checker');
+  });
+
+  it('offers the R1 and the clean diff on the diff tab', async () => {
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('tab', { name: /Paste diff/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load sample diff' }));
+    expect(menuLabels('Load sample diff')).toEqual([
+      'R1 · Service runs its own query',
+      'Clean · New method calls the repository',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clean · New method calls the repository' }));
+    const editor = screen.getByLabelText('Diff to check');
+    expect(editor.value).toBe(LIVE_DIFF_SAMPLES[1].code);
+    fireEvent.change(editor, { target: { value: `${editor.value}# edited` } });
+    expect(editor.value.endsWith('# edited')).toBe(true);
+  });
+
+  it('closes with Escape or a click outside, without changing the editor', async () => {
+    fakeBackend();
+    await renderConnected();
+    const editor = screen.getByLabelText('Code to check');
+    const button = screen.getByRole('button', { name: 'Load sample' });
+
+    fireEvent.click(button);
+    const first = screen.getAllByRole('menuitem')[0];
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[1]);
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    fireEvent.click(button);
+    fireEvent.mouseDown(editor);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(editor.value).toBe(LIVE_SAMPLE_SNIPPET);
   });
 });
 

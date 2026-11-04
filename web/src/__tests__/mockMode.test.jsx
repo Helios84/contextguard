@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backend, IS_LIVE } from '../api/backend.js';
+import { SAMPLE_DIFF, SAMPLE_SNIPPET } from '../data/mockData.js';
 import { renderApp, runSampleCheck } from './renderApp.jsx';
 
 // Sidebar links only (the Results page also links to Rules).
@@ -38,6 +39,22 @@ describe('mock mode (the default, and the Vercel site)', () => {
 
     for (const label of ['Rules', 'History', 'Evaluation', 'New check']) openScreen(label);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the single Load sample button, with no sample menu', () => {
+    renderApp('/');
+    const editor = screen.getByLabelText('Code to check');
+    fireEvent.change(editor, { target: { value: '' } });
+    const button = screen.getByRole('button', { name: 'Load sample' });
+    expect(button.getAttribute('aria-haspopup')).toBeNull();
+    fireEvent.click(button);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(editor.value).toBe(SAMPLE_SNIPPET);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste diff' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load sample' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByLabelText('Diff to check').value).toBe(SAMPLE_DIFF);
   });
 
   it('keeps everything in memory and never uses browser storage', async () => {

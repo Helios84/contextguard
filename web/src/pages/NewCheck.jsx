@@ -7,8 +7,9 @@ import { START_COMMAND } from '../api/backend.js';
 import Badge from '../components/Badge.jsx';
 import DemoControls from '../components/DemoControls.jsx';
 import Hero from '../components/Hero.jsx';
+import SampleMenu from '../components/SampleMenu.jsx';
 import StatsRow from '../components/StatsRow.jsx';
-import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
+import { LIVE_DIFF_SAMPLES, LIVE_SNIPPET_SAMPLES } from '../data/liveSamples.js';
 import { PULL_REQUESTS, REPOSITORIES, SAMPLE_DIFF, SAMPLE_SNIPPET } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
 import { totalDecisions } from '../state/historyEntries.js';
@@ -61,10 +62,8 @@ export default function NewCheck() {
   const liveInput = isLive && inputMode !== 'pr';
   const ruleCount = liveInput ? (backend.health?.rules_checked ?? 0) : enabledRules.length;
   const code = drafts[inputMode] ?? '';
-  const samples = {
-    snippet: isLive ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET,
-    diff: isLive ? LIVE_SAMPLE_DIFF : SAMPLE_DIFF,
-  };
+  // Mock mode has one sample per tab; live mode offers a menu of samples.
+  const samples = { snippet: SAMPLE_SNIPPET, diff: SAMPLE_DIFF };
   const sampleLabel = isLive && inputMode === 'diff' ? 'Load sample diff' : 'Load sample';
 
   function changeTab(id) {
@@ -207,9 +206,18 @@ export default function NewCheck() {
             <div className="editor__toolbar">
               <span>{inputMode === 'diff' ? 'Unified diff' : 'Python snippet'}</span>
               <span className="editor__actions">
-                <button type="button" className="button button--text" onClick={() => editDraft(samples[inputMode])}>
-                  {sampleLabel}
-                </button>
+                {isLive ? (
+                  <SampleMenu
+                    key={inputMode}
+                    label={sampleLabel}
+                    samples={inputMode === 'diff' ? LIVE_DIFF_SAMPLES : LIVE_SNIPPET_SAMPLES}
+                    onPick={editDraft}
+                  />
+                ) : (
+                  <button type="button" className="button button--text" onClick={() => editDraft(samples[inputMode])}>
+                    {sampleLabel}
+                  </button>
+                )}
                 <button type="button" className="button button--text" onClick={() => editDraft('')}>
                   Clear
                 </button>

@@ -522,11 +522,14 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 }
 
 /* The input editor matches the dark code panels. */
-.editor { border: 1px solid var(--code-border); border-radius: 9px; overflow: hidden; background: var(--code-bg); }
+/* No overflow clipping, so the sample menu can open past the editor; the
+   toolbar and the input round their own corners instead. */
+.editor { border: 1px solid var(--code-border); border-radius: 9px; background: var(--code-bg); }
 .editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .editor__toolbar {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
   padding: 5px 8px 5px 14px;
+  border-radius: 8px 8px 0 0;
   background: var(--code-bar);
   border-bottom: 1px solid var(--code-bar-border);
   font-size: 12px; color: var(--code-meta);
@@ -537,6 +540,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .editor__input {
   display: block; width: 100%;
   border: none; resize: vertical;
+  border-radius: 0 0 8px 8px;
   padding: 14px 16px;
   font-size: 13px; line-height: 1.75;
   color: var(--code-text);
@@ -547,6 +551,32 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .editor__input:focus,
 .editor__input:focus-visible { outline: none; }
 .editor__input::placeholder { color: #6b7d8f; }
+
+/* The sample picker opens under its toolbar button, in the code-panel colours. */
+.sample-menu { position: relative; display: inline-flex; }
+.sample-menu__list {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 10;
+  display: grid; gap: 1px;
+  width: max-content; min-width: 240px; max-width: min(360px, calc(100vw - 32px));
+  padding: 5px;
+  background: var(--code-bar);
+  border: 1px solid var(--code-bar-border);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px #00000038;
+}
+.sample-menu__item {
+  display: block; width: 100%;
+  border: 0; border-radius: 5px;
+  padding: 7px 10px;
+  background: none;
+  color: var(--code-text);
+  font: inherit; font-size: 12px; line-height: 1.45; text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.sample-menu__item:hover,
+.sample-menu__item:focus-visible { background: #ffffff12; outline: none; }
+.sample-menu__tag { color: var(--code-cited-text); font-weight: 600; }
 
 .pr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pr {
