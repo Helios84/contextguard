@@ -229,5 +229,5 @@ web/dist/
 
 # ContextGuard backend
 .venv/
-data/
+/data/
 *.pyc
