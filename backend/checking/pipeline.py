@@ -2,7 +2,8 @@
 
 1. input check (size and encoding; nothing is spent on bad input)
 2. confirm the clone is at the pinned commit
-3. evidence: reference examples from rules.json, then retrieved chunks
+3. evidence: reference examples from rules.json, then retrieved chunks;
+   retrieved chunks matching a rule's violation signals are left out
 4. prompt
 5. one model call
 6. validation ("evidence or silence")
@@ -24,10 +25,11 @@ from typing import Any
 from backend.config import DATA_DIR, Repository
 from backend.checking.model import Client, ModelCallError, Settings, call_model, redact
 from backend.checking.prompt import Prompt, build_prompt
-from backend.checking.schemas import CheckResult
+from backend.checking.schemas import CheckResult, EvidenceBlock, FilteredChunk
 from backend.checking.validation import validate_findings
 from backend.indexing.search import SearchError
 from backend.retrieval.evidence import EvidenceError, Retriever, build_evidence
+from backend.retrieval.quality import QualityFilter
 from backend.validate_config import read_git_head
 
 MAX_SNIPPET_BYTES = 20_000
@@ -102,6 +104,25 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def filtered_log(filtered: list[FilteredChunk]) -> list[dict[str, Any]]:
+    """Retrieved chunks left out of the evidence, for a log line: paths and rule ids only."""
+    return [
+        {"path": c.path, "lines": f"{c.start_line}-{c.end_line}", "rule_ids": c.rule_ids}
+        for c in filtered
+    ]
+
+
+def build_filtered_evidence(
+    repo: Repository, query: str, retriever: Retriever | None
+) -> tuple[list[EvidenceBlock], list[FilteredChunk]]:
+    """Evidence blocks with every retrieved chunk that matches a rule's violation
+    signals left out, and the chunks left out. Raises EvidenceError or SearchError."""
+    if retriever is None:
+        return build_evidence(repo, query, None), []
+    quality = QualityFilter.for_rules(retriever, repo.rules.rules)
+    return build_evidence(repo, query, quality), quality.left_out
+
+
 def write_log(path: Path, entry: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="\n") as f:
@@ -117,6 +138,7 @@ def _log_entry(
     result: CheckResult | None,
     error: str | None,
     evidence: list[Any],
+    filtered: list[FilteredChunk],
     check_id: str | None = None,
 ) -> dict[str, Any]:
     """Hashes and ids only: never the snippet text, never the key."""
@@ -138,6 +160,7 @@ def _log_entry(
              "lines": f"{b.start_line}-{b.end_line}"}
             for b in evidence
         ],
+        "evidence_filtered": filtered_log(filtered),
         "status": "error" if error else "ok",
     }
     if error:
@@ -192,7 +215,7 @@ def run_check(
 
     # 3. Evidence.
     try:
-        evidence = build_evidence(repo, "\n".join(snippet_lines), retriever)
+        evidence, filtered = build_filtered_evidence(repo, "\n".join(snippet_lines), retriever)
     except (EvidenceError, SearchError) as exc:
         raise CheckError(str(exc)) from None
 
@@ -208,7 +231,8 @@ def run_check(
     def log(result: CheckResult | None, error: str | None) -> None:
         if log_path is not None:
             entry = _log_entry(
-                repo, settings, retrieval, snippet_lines, prompt, result, error, evidence, check_id
+                repo, settings, retrieval, snippet_lines, prompt, result, error, evidence,
+                filtered, check_id,
             )
             write_log(log_path, entry)
 
@@ -234,6 +258,7 @@ def run_check(
         findings=validated.findings,
         dropped=validated.dropped,
         evidence=evidence,
+        evidence_filtered=filtered,
         prompt_sha256=prompt.sha256,
         latency_ms=answer.latency_ms,
         usage=answer.usage,

@@ -62,7 +62,12 @@ def write_new(path: Path, text: str) -> None:
         raise ResultsExist(f"{path.name} already exists; it was not changed.") from None
 
 
-def limitations(cases: Sequence[Case], modes: Sequence[str], path_hint: bool) -> list[str]:
+def limitations(
+    cases: Sequence[Case],
+    modes: Sequence[str],
+    path_hint: bool,
+    evidence_filter: str | None = None,
+) -> list[str]:
     violation = sum(c.is_violation for c in cases)
     unclear = sum(c.is_unclear for c in cases)
     clean = len(cases) - violation - unclear
@@ -111,6 +116,11 @@ def limitations(cases: Sequence[Case], modes: Sequence[str], path_hint: bool) ->
             "file that overlap the case's lines are left out, so the model is not shown the "
             "violation itself as 'similar code'."
         )
+        if evidence_filter:
+            items.append(
+                "Evidence quality filter: " + evidence_filter + " The signals are "
+                "conservative regular expressions, so some legacy violations still get through."
+            )
     items += [
         f"expected_lines are approximate; 'located' allows {LINE_TOLERANCE} lines either side.",
         "Cost is an estimate from the price basis shown, not a bill.",
@@ -155,7 +165,9 @@ def build_report(
         "unclear": unclear_cases(cases, runs),
         "disagreements": disagreements(cases, runs),
         "cases": case_rows,
-        "limitations": limitations(cases, modes, meta.get("path_hint_used", True)),
+        "limitations": limitations(
+            cases, modes, meta.get("path_hint_used", True), meta.get("evidence_filter")
+        ),
     }
 
 
@@ -363,6 +375,19 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     if left_out:
         out += ["Chunks left out by leave-one-out:", *left_out, ""]
+    filtered = [
+        f"- {c['id']} ({m}): " + ", ".join(
+            f"{f['path']}:{f['start_line']}-{f['end_line']} (candidate {f['rank']}, "
+            + ", ".join(h["rule_id"] for h in f["matches"]) + ")"
+            for f in c["runs"][m]["filtered"]
+        )
+        for c in report["cases"]
+        for m in modes
+        if c["runs"][m].get("filtered")
+    ]
+    if filtered:
+        out += ["Chunks left out by the evidence quality filter (they match a rule's "
+                "violation signals):", *filtered, ""]
     self_hits = [
         f"{c['id']} ({m})" for c in report["cases"] for m in modes
         if c["runs"][m].get("self_retrieved")

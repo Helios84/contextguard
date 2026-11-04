@@ -257,6 +257,7 @@ def build_summary(results_path: Path, audit: AuditFile) -> dict[str, Any]:
         "format_version": FORMAT_VERSION,
         "results_file": {"name": results_path.name, "sha256": audit.results_sha256},
         **{k: report[k] for k in keep},
+        "evidence_filter": report.get("evidence_filter"),  # absent before Stage 7
         "main_table": main_table(cases, runs, judged),
         "case_grades": grades,
         "difficulty_by_case": {c.id: c.difficulty for c in cases},
@@ -311,6 +312,7 @@ def render_summary(summary: dict[str, Any]) -> str:
         "- Modes: " + "; ".join(f"`{m}` = {summary['mode_context'][m]}" for m in modes),
         f"- Path hint: {summary['path_hint']}",
         f"- Leave-one-out: {summary['leave_one_out']}",
+        f"- Evidence quality filter: {summary.get('evidence_filter') or 'off (before Stage 7)'}",
         f"- Price basis: {price['basis'] if price else 'unknown; cost not estimated'}",
         "",
         "## 1. The main question: named, proven, proven with good evidence",

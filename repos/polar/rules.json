@@ -20,7 +20,23 @@
           "note": "the query itself (select(...)) lives in the repository"
         }
       ],
-      "known_exceptions": "Some older services in Polar still contain direct queries (legacy code). Retrieved evidence for this rule must come from code that follows it."
+      "known_exceptions": "Some older services in Polar still contain direct queries (legacy code). Retrieved evidence for this rule must come from code that follows it.",
+      "violation_signals": {
+        "note": "A service or endpoint file that builds or runs a query itself: select(), update/delete/insert on a model, session.execute(), a .where() filter, or a raw SQL text() string. Repository files are not checked.",
+        "paths": [
+          "**/service.py",
+          "**/service/*.py",
+          "**/endpoints.py",
+          "**/endpoints/*.py"
+        ],
+        "patterns": [
+          "\\bselect\\(",
+          "\\bsession\\.execute\\(",
+          "\\b(?:update|delete|insert)\\(\\s*[A-Z]\\w*",
+          "\\.where\\(",
+          "(?i:\\btext\\(\\s*[rf]?[\\\"']\\s*(?:select|update|delete|insert|with)\\b)"
+        ]
+      }
     },
     {
       "id": "R2",
@@ -34,7 +50,17 @@
           "note": "all imports at module top; no imports inside functions in this file"
         }
       ],
-      "known_exceptions": "A few older modules import inside functions to avoid circular imports."
+      "known_exceptions": "A few older modules import inside functions to avoid circular imports.",
+      "violation_signals": {
+        "note": "An indented import statement inside a function or method body.",
+        "chunk_kinds": [
+          "function",
+          "method"
+        ],
+        "patterns": [
+          "^[ \\t]+(?:import[ \\t]+[\\w.]+|from[ \\t]+[\\w.]+[ \\t]+import\\b)"
+        ]
+      }
     },
     {
       "id": "R3",
@@ -47,7 +73,14 @@
           "line": 15,
           "note": "from polar.billing_interval.service import billing_interval as billing_interval_service"
         }
-      ]
+      ],
+      "violation_signals": {
+        "note": "A singleton whose own name ends in _service: imported from a service module without an alias, or defined that way at module level. Imports of plain functions from service modules are not flagged.",
+        "patterns": [
+          "^[ \\t]*from[ \\t]+[\\w.]+\\.service(?:\\.\\w+)?[ \\t]+import[ \\t]+\\w+_service[ \\t]*$",
+          "^\\w+_service[ \\t]*(?::[^=\\n]+)?=[ \\t]*[A-Z]\\w*Service\\("
+        ]
+      }
     },
     {
       "id": "R4",
@@ -60,7 +93,13 @@
           "line": 118,
           "note": "Wallet(type=..., currency=currency, customer=customer)"
         }
-      ]
+      ],
+      "violation_signals": {
+        "note": "A class call with a keyword argument of the form x_id=x.id (or x_id=self.x.id), where the related object x is at hand. Ids taken from differently named objects (e.g. processor_id=charge.id) are not flagged.",
+        "patterns": [
+          "\\b[A-Z][A-Za-z0-9]*\\((?:[^()]|\\([^()]*\\))*?\\b(\\w+)_id[ \\t]*=[ \\t]*(?:self\\.)?\\1\\.id\\b(?![\\w(])"
+        ]
+      }
     },
     {
       "id": "R5",
@@ -73,7 +112,24 @@
           "line": 26,
           "note": "session: AsyncReadSession = Depends(get_db_read_session)"
         }
-      ]
+      ],
+      "violation_signals": {
+        "note": "An endpoint function that opens a session or engine itself (a session maker or factory call, create_engine, AsyncSession(...)).",
+        "paths": [
+          "**/endpoints.py",
+          "**/endpoints/*.py"
+        ],
+        "chunk_kinds": [
+          "function",
+          "method"
+        ],
+        "patterns": [
+          "\\b\\w*(?:[Ss]ession_?[Mm]aker|[Ss]ession_?[Ff]actory|SessionLocal)[ \\t]*\\(",
+          "\\bcreate_(?:async_)?engine[ \\t]*\\(",
+          "\\bAsyncSession[ \\t]*\\(",
+          "\\bget_async(?:_read)?_session\\("
+        ]
+      }
     }
   ]
 }

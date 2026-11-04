@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend.indexing.chunking import ChunkKind
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPOS_DIR = PROJECT_ROOT / "repos"
@@ -92,6 +95,41 @@ class RuleExample(_Strict):
     note: str | None = None
 
 
+class ViolationSignals(_Strict):
+    """Simple static signs that a piece of code breaks the rule itself.
+
+    A chunk matches when its path matches one of `paths` (every path when
+    empty), its kind is one of `chunk_kinds` (every kind when empty), and at
+    least one of `patterns` is found in its text. Patterns are Python regular
+    expressions with ^ and $ matching at each line. Signals are meant to be
+    conservative: missing a violation is better than flagging good code.
+    """
+
+    note: str | None = Field(default=None, description="What the signals look for, for humans.")
+    paths: list[str] = Field(default_factory=list, description="Globs, e.g. **/service.py.")
+    patterns: list[str] = Field(min_length=1)
+    chunk_kinds: list[ChunkKind] = Field(default_factory=list)
+
+    @field_validator("paths")
+    @classmethod
+    def _paths_not_blank(cls, paths: list[str]) -> list[str]:
+        if any(not p.strip() for p in paths):
+            raise ValueError("a path glob is empty")
+        return paths
+
+    @field_validator("patterns")
+    @classmethod
+    def _patterns_compile(cls, patterns: list[str]) -> list[str]:
+        for p in patterns:
+            try:
+                compiled = re.compile(p, re.MULTILINE)
+            except re.error as exc:
+                raise ValueError(f"pattern {p!r} is not a valid regular expression: {exc}") from None
+            if compiled.search("") is not None:
+                raise ValueError(f"pattern {p!r} matches empty text, so it would match everything")
+        return patterns
+
+
 class Rule(_Strict):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -99,6 +137,10 @@ class Rule(_Strict):
     source: str = Field(min_length=1)
     examples: list[RuleExample] = Field(min_length=1)
     known_exceptions: str | None = None
+    violation_signals: ViolationSignals | None = Field(
+        default=None,
+        description="Retrieved chunks matching these are never shown as evidence.",
+    )
 
 
 class RulesFile(_Strict):

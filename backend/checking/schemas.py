@@ -85,6 +85,28 @@ class EvidenceBlock(_Strict):
     note: str | None = None  # e.g. "first 80 of 140 lines"
 
 
+class SignalHit(_Strict):
+    rule_id: str
+    line: int  # first matching line, in repository numbering
+
+
+class FilteredChunk(_Strict):
+    """A retrieved chunk left out of the evidence: it matches a rule's violation signals."""
+
+    path: str
+    start_line: int
+    end_line: int
+    name: str
+    kind: str
+    rank: int  # among the retrieval candidates, 1 = closest
+    score: float
+    matches: list[SignalHit]
+
+    @property
+    def rule_ids(self) -> list[str]:
+        return [m.rule_id for m in self.matches]
+
+
 # ---- What one check reports -------------------------------------------------
 
 
@@ -132,6 +154,8 @@ class CheckResult(_Strict):
     findings: list[ReportedFinding]
     dropped: list[DroppedFinding]
     evidence: list[EvidenceBlock]
+    # Retrieved candidates never shown to the model; not part of the API response.
+    evidence_filtered: list[FilteredChunk] = Field(default_factory=list)
     prompt_sha256: str
     latency_ms: int
     usage: Usage

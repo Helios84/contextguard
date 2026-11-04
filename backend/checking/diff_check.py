@@ -8,7 +8,8 @@ for the whole diff:
 2. confirm the clone is at the pinned commit
 3. evidence: reference examples from rules.json, then chunks retrieved for
    the changed code (every file's shown lines, headed by its path as the
-   path hint)
+   path hint); retrieved chunks matching a rule's violation signals are
+   left out
 4. prompt: every changed Python file in ONE prompt, with clear file
    boundaries and new-file line numbers. If that is over the input limit,
    the check stops with "diff too large, check fewer files"
@@ -35,6 +36,8 @@ from backend.checking.pipeline import (
     MAX_PROMPT_CHARS,
     CheckError,
     HeadReader,
+    build_filtered_evidence,
+    filtered_log,
     require_pinned_commit,
     write_log,
 )
@@ -45,12 +48,13 @@ from backend.checking.schemas import (
     DiffHunkOut,
     DiffLineOut,
     EvidenceBlock,
+    FilteredChunk,
     ModelDiffOutput,
     SkippedDiffFile,
 )
 from backend.checking.validation import validate_diff_findings
 from backend.indexing.search import SearchError
-from backend.retrieval.evidence import EvidenceError, Retriever, build_evidence
+from backend.retrieval.evidence import EvidenceError, Retriever
 from backend.validate_config import read_git_head
 
 
@@ -105,6 +109,7 @@ def _log_entry(
     query: str,
     prompt: Prompt,
     evidence: list[EvidenceBlock],
+    filtered: list[FilteredChunk],
     result: DiffCheckResult | None,
     error: str | None,
     check_id: str | None,
@@ -133,6 +138,7 @@ def _log_entry(
              "lines": f"{b.start_line}-{b.end_line}"}
             for b in evidence
         ],
+        "evidence_filtered": filtered_log(filtered),
         "status": "error" if error else "ok",
     }
     if error:
@@ -174,7 +180,7 @@ def run_diff_check(
     # 3. Evidence: one retrieval for the whole diff.
     query = retrieval_query(files)
     try:
-        evidence = build_evidence(repo, query, retriever)
+        evidence, filtered = build_filtered_evidence(repo, query, retriever)
     except (EvidenceError, SearchError) as exc:
         raise CheckError(str(exc)) from None
 
@@ -192,7 +198,8 @@ def run_diff_check(
     def log(result: DiffCheckResult | None, error: str | None) -> None:
         if log_path is not None:
             entry = _log_entry(
-                repo, settings, retrieval, parsed, query, prompt, evidence, result, error, check_id
+                repo, settings, retrieval, parsed, query, prompt, evidence, filtered, result,
+                error, check_id,
             )
             write_log(log_path, entry)
 
@@ -218,6 +225,7 @@ def run_diff_check(
         findings=validated.findings,
         dropped=validated.dropped,
         evidence=evidence,
+        evidence_filtered=filtered,
         prompt_sha256=prompt.sha256,
         latency_ms=answer.latency_ms,
         usage=answer.usage,

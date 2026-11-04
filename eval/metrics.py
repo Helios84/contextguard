@@ -24,6 +24,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from backend.checking.schemas import FilteredChunk
 from eval.dataset import Case
 from eval.modes import Mode
 
@@ -85,6 +86,7 @@ class CaseRun(_Strict):
     reference_blocks: int = 0  # evidence blocks from rules.json shown to the model
     retrieved: list[RetrievedRef] = []
     excluded: list[RetrievedRef] = []  # left out by leave-one-out (source cases only)
+    filtered: list[FilteredChunk] = []  # left out by the evidence quality filter
     self_retrieved: bool | None = None  # source cases: retrieval returned the case's own lines
     input_tokens: int = 0
     output_tokens: int = 0

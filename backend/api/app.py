@@ -108,6 +108,7 @@ def check_response(result: CheckResult, check_id: str) -> dict[str, Any]:
     cited code with its line numbers without reading the target repository.
     """
     data = as_dict(result)
+    data.pop("evidence_filtered")  # logged and in --json; the API response shape is unchanged
     blocks = {b.evidence_id: b for b in result.evidence}
     for finding in data["findings"]:
         for item in finding["evidence"]:

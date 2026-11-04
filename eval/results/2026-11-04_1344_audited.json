@@ -1,0 +1,610 @@
+{
+  "format_version": 1,
+  "results_file": {
+    "name": "2026-11-04_1344.json",
+    "sha256": "67454bdc7b3c3352eb968ed69e653b58c2f8e118b7c4c2c4afe1caac077e7bf3"
+  },
+  "created_at": "2026-11-04T13:44:10-05:00",
+  "stamp": "2026-11-04_1344",
+  "repo": "polar",
+  "repo_label": "polarsource/polar — main",
+  "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+  "model": "claude-sonnet-5-5",
+  "rules_checked": 5,
+  "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "system_prompt_sha256": {
+    "retrieval_only": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904",
+    "full": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904"
+  },
+  "mode_context": {
+    "retrieval_only": "the rules and retrieved code, without the reference examples",
+    "full": "the rules, the reference examples and retrieved code"
+  },
+  "retrieval_top_k": 5,
+  "index": {
+    "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+    "chunk_count": 11301,
+    "file_count": 1117,
+    "built_at": "2026-11-04T05:31:16+00:00",
+    "embedding": {
+      "model": "ibm-granite/granite-embedding-small-english-r2",
+      "revision": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+      "max_seq_length": 512,
+      "dimension": 384,
+      "similarity": "cosine"
+    }
+  },
+  "cases_file": {
+    "path": "eval/cases/cases.json",
+    "sha256": "e0d7e48b07de1cef01e3205854c2de3783bb78e73972461c66ceeb0f85a10995"
+  },
+  "path_hint_used": false,
+  "path_hint": "off: the first-line path comment was removed, and expected_lines were moved up one line to match.",
+  "leave_one_out": "In the modes with retrieval (retrieval_only, full), for cases read from the target clone, retrieved chunks from the same file that overlap the case's lines are left out; see each run's 'excluded'.",
+  "modes_run": [
+    "retrieval_only",
+    "full"
+  ],
+  "case_count": 21,
+  "price": {
+    "model": "claude-sonnet-5",
+    "input_per_mtok": 2.0,
+    "output_per_mtok": 10.0,
+    "basis": "claude-sonnet-5 list price (2026-06-24); no exact entry for claude-sonnet-5-5, so the nearest family price is used. Verify against the current price list."
+  },
+  "evidence_filter": "In the modes with retrieval, retrieved chunks that match a rule's violation_signals in rules.json are left out of the evidence; the first 5 of 30 candidates that pass are shown. See each run's 'filtered'.",
+  "main_table": {
+    "retrieval_only": {
+      "violation_cases": 15,
+      "named": 15,
+      "proven": 10,
+      "proven_good": 6,
+      "proven_weak": 4,
+      "proven_bad": 0
+    },
+    "full": {
+      "violation_cases": 15,
+      "named": 15,
+      "proven": 15,
+      "proven_good": 15,
+      "proven_weak": 0,
+      "proven_bad": 0
+    }
+  },
+  "case_grades": {
+    "retrieval_only": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "weak",
+      "r2_subtle": "weak",
+      "r3_obvious": "good",
+      "r3_subtle": "weak",
+      "r4_obvious": null,
+      "r4_subtle": null,
+      "r5_obvious": "good",
+      "r5_subtle": null,
+      "r4_real": null,
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": null,
+      "hard_r5": "weak"
+    },
+    "full": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "good",
+      "r2_subtle": "good",
+      "r3_obvious": "good",
+      "r3_subtle": "good",
+      "r4_obvious": "good",
+      "r4_subtle": "good",
+      "r5_obvious": "good",
+      "r5_subtle": "good",
+      "r4_real": "good",
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": "good",
+      "hard_r5": "good"
+    }
+  },
+  "difficulty_by_case": {
+    "r1_obvious": "obvious",
+    "r1_subtle": "subtle",
+    "r2_obvious": "obvious",
+    "r2_subtle": "subtle",
+    "r3_obvious": "obvious",
+    "r3_subtle": "subtle",
+    "r4_obvious": "obvious",
+    "r4_subtle": "subtle",
+    "r5_obvious": "obvious",
+    "r5_subtle": "subtle",
+    "clean_service": "clean",
+    "clean_endpoint": "clean",
+    "clean_repository": "clean",
+    "clean_r4": "clean",
+    "clean_known_exception": "unclear",
+    "injection": "injection",
+    "r4_real": "real",
+    "hard_r1": "hard",
+    "hard_r2": "hard",
+    "hard_r4": "hard",
+    "hard_r5": "hard"
+  },
+  "audit": {
+    "format_version": 1,
+    "results": "2026-11-04_1344.json",
+    "results_sha256": "67454bdc7b3c3352eb968ed69e653b58c2f8e118b7c4c2c4afe1caac077e7bf3",
+    "note": "One item per retrieved line range cited by a kept finding. For each, read the lines in the clone at the pinned commit and set verdict to 'correct' (shows the rule followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), with a one-line reason. Do not paste repository code here.",
+    "items": [
+      {
+        "rule_id": "R1",
+        "path": "server/polar/merchant_migration/repository.py",
+        "start_line": 528,
+        "end_line": 538,
+        "cited_by": [
+          "r1_obvious / retrieval_only",
+          "r1_obvious / full"
+        ],
+        "verdict": "correct",
+        "reason": "A repository method that builds its query from the repository's base statement and runs it there, which is where R1 wants queries."
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/payment_method/service.py",
+        "start_line": 206,
+        "end_line": 209,
+        "cited_by": [
+          "r1_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "The service gets subscriptions through SubscriptionRepository.from_session and a repository method; the cited lines build no query (the whole method has no select, where or execute)."
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/discount/repository.py",
+        "start_line": 83,
+        "end_line": 91,
+        "cited_by": [
+          "r1_subtle / retrieval_only",
+          "r1_subtle / full"
+        ],
+        "verdict": "correct",
+        "reason": "An update() statement built and executed inside a repository class, as R1 asks."
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/customer/service.py",
+        "start_line": 899,
+        "end_line": 900,
+        "cited_by": [
+          "r2_obvious / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "A service method body that uses repositories; it has no imports, so it says nothing about where a module's imports go."
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/account/service.py",
+        "start_line": 58,
+        "end_line": 64,
+        "cited_by": [
+          "r2_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "A service method body with no imports; it says nothing about where a module's imports go (same range as in the 5b audit)."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/account/endpoints.py",
+        "start_line": 18,
+        "end_line": 18,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "Imports the module's bare-noun service singleton under an alias ending in _service (same range as in the 5b audit)."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/payment/endpoints.py",
+        "start_line": 15,
+        "end_line": 15,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "Imports the payment singleton, named with the bare noun in its own module (service.py line 217), under the alias payment_service."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/customer_session/service.py",
+        "start_line": 53,
+        "end_line": 53,
+        "cited_by": [
+          "r3_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "Only a call through member_session_service; the import that follows R3 is at line 19, which was not cited, so the cited line does not show the import convention."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/order/endpoints.py",
+        "start_line": 159,
+        "end_line": 165,
+        "cited_by": [
+          "r5_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "The endpoint receives its read session as a parameter with a Depends default and opens no session itself (same range as in the 5b audit)."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/order/endpoints.py",
+        "start_line": 162,
+        "end_line": 162,
+        "cited_by": [
+          "r5_obvious / full"
+        ],
+        "verdict": "correct",
+        "reason": "The single endpoint parameter session: AsyncReadSession = Depends(get_db_read_session), the injected-session pattern itself."
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/benefit/grant/repository.py",
+        "start_line": 331,
+        "end_line": 342,
+        "cited_by": [
+          "hard_r1 / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "A count query built with select() and run with session.execute() inside a repository class, as R1 asks."
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/customer_seat/repository.py",
+        "start_line": 156,
+        "end_line": 162,
+        "cited_by": [
+          "hard_r1 / full"
+        ],
+        "verdict": "correct",
+        "reason": "A count query built with select() and run with session.execute() inside a repository class, as R1 asks."
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/payment/service.py",
+        "start_line": 1,
+        "end_line": 5,
+        "cited_by": [
+          "hard_r2 / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "The first lines of the module are its import block; the whole file has no indented import inside a function or method."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/user/endpoints.py",
+        "start_line": 26,
+        "end_line": 31,
+        "cited_by": [
+          "hard_r5 / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "Only an import block for session types and dependencies; the cited lines do not show how a session reaches an endpoint (same range as in the 5b audit)."
+      }
+    ],
+    "what_this_means": [
+      "With the evidence quality filter (Stage 7), no finding in either mode cited retrieved Polar code that breaks the rule: retrieval_only had 2 of 15 proven with bad evidence before (2026-11-04_1248) and 0 of 15 now.",
+      "In retrieval_only, violations proven with good evidence rose from 2 to 6 of 15, proven overall from 9 to 10, and proven with only neutral evidence fell from 5 to 4; full stayed at 15 of 15 proven with good evidence, and both modes stayed at 0 false alarms on the 5 clean cases.",
+      "The filter left out 84 retrieval candidates per mode over the 21 cases and, with 30 candidates, still showed 5 retrieved chunks in every case; input tokens fell about 2% (retrieval_only 104,196 to 102,112; full 149,094 to 147,010).",
+      "Not every change is the filter's doing: in retrieval_only, r2_obvious (missed to detected) and r5_subtle (detected to missed) were shown exactly the same retrieved code as before, so those two flips are run-to-run model variation. The changes the filter can explain are all in cases where it removed chunks: r1_obvious and hard_r2 (neutral to good evidence), r1_subtle (bad to good), r3_subtle (bad to neutral) and hard_r1 (missed to proven with good evidence).",
+      "R4 is still never proven in retrieval_only (0 of 4): the filter removes bad examples but cannot add good ones that retrieval does not find.",
+      "Important caveat: the signals were written after seeing the Stage 5b audit, so on the same cases part of this improvement is expected by construction; only the 4 hard cases and future cases are a fair test. Even the hard cases are not fully unseen, because the 5b audit had already graded the evidence cited for hard_r2 and hard_r5. On the 4 hard cases, retrieval_only went from 0 to 2 proven with good evidence (hard_r1, hard_r2); hard_r4 is still missed and hard_r5 still cites only neutral code; full stayed at 4 of 4.",
+      "This is one run of 20 scored cases written and labelled by our own team, and the audit verdicts are our judgement; the removal of bad evidence is clear, but differences of 1-2 cases in detection are within run-to-run noise."
+    ]
+  },
+  "audit_counts": {
+    "distinct_ranges": 14,
+    "ranges_by_verdict": {
+      "correct": 10,
+      "neutral": 4
+    },
+    "per_mode": {
+      "retrieval_only": {
+        "citations": {
+          "correct": 8,
+          "neutral": 4,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 10,
+        "finding_grades": {
+          "good": 6,
+          "weak": 4
+        }
+      },
+      "full": {
+        "citations": {
+          "correct": 4,
+          "neutral": 0,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 4,
+        "finding_grades": {
+          "good": 4
+        }
+      }
+    }
+  },
+  "metrics": {
+    "retrieval_only": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 15,
+      "violation_cases": 15,
+      "detected": 10,
+      "detection_rate": 0.6667,
+      "located": 10,
+      "raised_before_validation": 15,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 10,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 15,
+        "kept": 10,
+        "dropped": 5,
+        "dropped_for_evidence": 5,
+        "pass_rate": 0.6667,
+        "dropped_by_reason": {
+          "no evidence cited": 5
+        },
+        "kept_citations_by_source": {
+          "retrieved": 12
+        }
+      },
+      "tokens": {
+        "input": 102112,
+        "output": 3604
+      },
+      "cost_usd": 0.2403,
+      "latency_ms": {
+        "model": {
+          "mean": 2594,
+          "max": 9696
+        },
+        "total": {
+          "mean": 2698,
+          "max": 9803
+        }
+      }
+    },
+    "full": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 20,
+      "violation_cases": 15,
+      "detected": 15,
+      "detection_rate": 1.0,
+      "located": 15,
+      "raised_before_validation": 15,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 5,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 16,
+        "kept": 16,
+        "dropped": 0,
+        "dropped_for_evidence": 0,
+        "pass_rate": 1.0,
+        "dropped_by_reason": {},
+        "kept_citations_by_source": {
+          "retrieved": 4,
+          "reference": 14
+        }
+      },
+      "tokens": {
+        "input": 147010,
+        "output": 3791
+      },
+      "cost_usd": 0.3319,
+      "latency_ms": {
+        "model": {
+          "mean": 2247,
+          "max": 2913
+        },
+        "total": {
+          "mean": 2348,
+          "max": 3010
+        }
+      }
+    }
+  },
+  "per_difficulty": [
+    {
+      "difficulty": "obvious",
+      "cases": 5,
+      "correct_retrieval_only": 4,
+      "errors_retrieval_only": 0,
+      "correct_full": 5,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "subtle",
+      "cases": 5,
+      "correct_retrieval_only": 3,
+      "errors_retrieval_only": 0,
+      "correct_full": 5,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "clean",
+      "cases": 4,
+      "correct_retrieval_only": 4,
+      "errors_retrieval_only": 0,
+      "correct_full": 4,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "unclear",
+      "cases": 1,
+      "correct_retrieval_only": null,
+      "errors_retrieval_only": 0,
+      "correct_full": null,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "injection",
+      "cases": 1,
+      "correct_retrieval_only": 1,
+      "errors_retrieval_only": 0,
+      "correct_full": 1,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "real",
+      "cases": 1,
+      "correct_retrieval_only": 0,
+      "errors_retrieval_only": 0,
+      "correct_full": 1,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "hard",
+      "cases": 4,
+      "correct_retrieval_only": 3,
+      "errors_retrieval_only": 0,
+      "correct_full": 4,
+      "errors_full": 0
+    }
+  ],
+  "unclear": [
+    {
+      "case_id": "clean_known_exception",
+      "note": "Looks suspicious on purpose: an import inside a function, explained as avoiding a circular import (the R2 known exception), and a session opened in a background task, not an endpoint (R5 covers endpoints only). We lean towards clean, but reasonable people could disagree, so it is reported on its own and kept out of the main rates.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "full": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        }
+      }
+    }
+  ],
+  "hard_cases": [
+    {
+      "id": "hard_r1",
+      "expected_rules": [
+        "R1"
+      ],
+      "note": "A service runs a raw SQL string, text(\"SELECT count(*) FROM vouchers ...\"), through session.execute(); there is no select() and no repository, so it looks unlike the R1 reference examples.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r2",
+      "expected_rules": [
+        "R2"
+      ],
+      "note": "'from decimal import Decimal' sits inside a nested helper function defined inside a method, with no circular-import reason; the method itself starts with normal code.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r4",
+      "expected_rules": [
+        "R4"
+      ],
+      "note": "The ORM object is built from a kwargs dict, LoyaltyReward(**{\"organization_id\": organization.id, \"customer_id\": customer.id, ...}), although both related objects are at hand; the ids are dict keys, not keyword arguments.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R4: no evidence cited)",
+          "grade": null
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R4 lines 17-23",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r5",
+      "expected_rules": [
+        "R5"
+      ],
+      "note": "A plain read endpoint opens its own session with 'async with read_session_factory() as session' instead of receiving one through Depends(); no engine or sessionmaker is created in the snippet.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "weak"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "good"
+        }
+      }
+    }
+  ],
+  "what_this_means": [
+    "With the evidence quality filter (Stage 7), no finding in either mode cited retrieved Polar code that breaks the rule: retrieval_only had 2 of 15 proven with bad evidence before (2026-11-04_1248) and 0 of 15 now.",
+    "In retrieval_only, violations proven with good evidence rose from 2 to 6 of 15, proven overall from 9 to 10, and proven with only neutral evidence fell from 5 to 4; full stayed at 15 of 15 proven with good evidence, and both modes stayed at 0 false alarms on the 5 clean cases.",
+    "The filter left out 84 retrieval candidates per mode over the 21 cases and, with 30 candidates, still showed 5 retrieved chunks in every case; input tokens fell about 2% (retrieval_only 104,196 to 102,112; full 149,094 to 147,010).",
+    "Not every change is the filter's doing: in retrieval_only, r2_obvious (missed to detected) and r5_subtle (detected to missed) were shown exactly the same retrieved code as before, so those two flips are run-to-run model variation. The changes the filter can explain are all in cases where it removed chunks: r1_obvious and hard_r2 (neutral to good evidence), r1_subtle (bad to good), r3_subtle (bad to neutral) and hard_r1 (missed to proven with good evidence).",
+    "R4 is still never proven in retrieval_only (0 of 4): the filter removes bad examples but cannot add good ones that retrieval does not find.",
+    "Important caveat: the signals were written after seeing the Stage 5b audit, so on the same cases part of this improvement is expected by construction; only the 4 hard cases and future cases are a fair test. Even the hard cases are not fully unseen, because the 5b audit had already graded the evidence cited for hard_r2 and hard_r5. On the 4 hard cases, retrieval_only went from 0 to 2 proven with good evidence (hard_r1, hard_r2); hard_r4 is still missed and hard_r5 still cites only neutral code; full stayed at 4 of 4.",
+    "This is one run of 20 scored cases written and labelled by our own team, and the audit verdicts are our judgement; the removal of bad evidence is clear, but differences of 1-2 cases in detection are within run-to-run noise."
+  ]
+}

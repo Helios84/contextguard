@@ -47,14 +47,21 @@ from backend.checking.model import (
     make_client,
     redact,
 )
-from backend.checking.pipeline import CHECK_LOG, CheckError, prepare_snippet, run_check
+from backend.checking.pipeline import (
+    CHECK_LOG,
+    CheckError,
+    build_filtered_evidence,
+    prepare_snippet,
+    run_check,
+)
 from backend.checking.prompt import build_prompt, system_prompt
 from backend.checking.schemas import CheckResult
 from backend.config import DATA_DIR, PROJECT_ROOT, Repository, list_repositories, read_json
 from backend.config import load_repository
 from backend.indexing.search import SearchError, open_searcher
 from backend.indexing.store import Hit
-from backend.retrieval.evidence import TOP_K, EvidenceError, Retriever, build_evidence
+from backend.retrieval.evidence import TOP_K, EvidenceError, Retriever
+from backend.retrieval.quality import CANDIDATES
 from backend.validate_config import read_git_head
 from eval.dataset import CASES_FILE, Case, CaseSet, DatasetError, file_sha256, load_cases
 from eval.dataset import snippet_text, without_path_hint
@@ -180,6 +187,10 @@ def build_meta(
         "system_prompt_sha256": {m: prompt_hash(m) for m in modes},
         "mode_context": {m: CONTEXT[m] for m in modes},
         "retrieval_top_k": TOP_K,
+        "retrieval_candidates": CANDIDATES,
+        "evidence_filter": "In the modes with retrieval, retrieved chunks that match a rule's "
+        "violation_signals in rules.json are left out of the evidence; the first "
+        f"{TOP_K} of {CANDIDATES} candidates that pass are shown. See each run's 'filtered'.",
         "index": {
             key: index_meta.get(key)
             for key in ("pinned_commit", "chunk_count", "file_count", "built_at", "embedding")
@@ -264,6 +275,7 @@ def _record(
             for b in retrieved
         ],
         excluded=_refs(excluded),
+        filtered=result.evidence_filtered,
         self_retrieved=self_retrieved,
         input_tokens=result.usage.input_tokens,
         output_tokens=result.usage.output_tokens,
@@ -373,10 +385,13 @@ def dry_run(
         lines = prepare_snippet(snippets[case.id])
         sizes = []
         left_out = ""
+        filtered: list[str] = []
         for mode in modes:
             r = mode_repo(repo, mode)
             used = mode_retriever(case, retriever, mode)
-            evidence = build_evidence(r, "\n".join(lines), used)
+            evidence, dropped = build_filtered_evidence(r, "\n".join(lines), used)
+            if dropped:
+                filtered.append(f"{mode} {len(dropped)}")
             if isinstance(used, LeaveOneOut) and used.excluded:
                 left_out = "  left out: " + ", ".join(
                     f"{h.chunk.path}:{h.chunk.start_line}-{h.chunk.end_line}"
@@ -386,7 +401,8 @@ def dry_run(
             chars = len(prompt.system) + len(prompt.user)
             sizes.append(f"{mode} {chars:>6,}")
             chars_by_mode[mode] += chars
-        echo(f"{case.id:<22} prompt chars: {'  '.join(sizes)}{left_out}")
+        quality = f"  filtered: {', '.join(filtered)}" if filtered else ""
+        echo(f"{case.id:<22} prompt chars: {'  '.join(sizes)}{left_out}{quality}")
 
     calls = len(case_set.cases) * len(modes)
     input_tokens = round(sum(chars_by_mode.values()) / CHARS_PER_TOKEN)

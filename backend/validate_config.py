@@ -24,6 +24,8 @@ from pydantic import ValidationError
 from backend.config import (
     REPOS_DIR,
     RULES_FILE,
+    RepoConfig,
+    Repository,
     Rule,
     RuleExample,
     RulesFile,
@@ -32,6 +34,8 @@ from backend.config import (
     read_json,
     repository_dir,
 )
+from backend.indexing.chunking import ChunkingError
+from backend.retrieval.quality import check_references
 
 HeadReader = Callable[[Path], str | None]
 
@@ -142,6 +146,20 @@ def check_rule(raw: Any, index: int, id_counts: Counter[str], clone: Path | None
     return report
 
 
+def _reference_signals_check(config: RepoConfig, rules_file: RulesFile, clone: Path) -> Check:
+    """Reference examples must not match any rule's violation signals."""
+    if not any(r.violation_signals for r in rules_file.rules):
+        return Check(True, "no violation signals defined")
+    try:
+        problems = check_references(Repository(config=config, rules=rules_file, clone_path=clone))
+    except ChunkingError as exc:
+        return Check(False, f"reference examples could not be checked against the signals ({exc})")
+    if problems:
+        return Check(False, "a violation signal is too broad: " + "; ".join(
+            p.describe() for p in problems))
+    return Check(True, "every reference example passes all violation signals")
+
+
 def validate_repository(
     name: str,
     repos_dir: Path = REPOS_DIR,
@@ -197,6 +215,9 @@ def validate_repository(
         report.repo_checks.append(
             Check(False, f"rules.json is invalid ({_format_errors(exc.errors())})")
         )
+    else:
+        if clone is not None:
+            report.repo_checks.append(_reference_signals_check(config, rules_file, clone))
 
     raw_rules = raw.get("rules") if isinstance(raw, dict) else None
     if not isinstance(raw_rules, list):

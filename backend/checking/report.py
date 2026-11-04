@@ -57,6 +57,16 @@ def format_text(result: CheckResult) -> str:
             f"  {b.evidence_id}  {b.path}:{b.start_line}-{b.end_line}  {b.kind} {b.name}"
             f"  score={b.score:.3f}"
         )
+    if result.evidence_filtered:
+        out.append(
+            f"Left out of the evidence (they break a rule themselves): "
+            f"{len(result.evidence_filtered)} chunks"
+        )
+    for c in result.evidence_filtered:
+        out.append(
+            f"  candidate {c.rank}  {c.path}:{c.start_line}-{c.end_line}  {c.kind} {c.name}  "
+            f"matches {', '.join(c.rule_ids)}"
+        )
     out.append(f"Dropped findings: {len(result.dropped)}")
     for d in result.dropped:
         where = (
