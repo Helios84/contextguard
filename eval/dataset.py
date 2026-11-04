@@ -14,7 +14,8 @@ expected_lines are snippet line numbers with the path hint (line 1 = the path
 comment). Without the hint (path_hint=False) the comment is not sent, and
 without_path_hint() moves every expected line up by one to match.
 Difficulty "unclear" marks a case whose label is debatable; it is reported on
-its own and kept out of the main rates.
+its own and kept out of the main rates. Difficulty "hard" marks a violation
+written to look unlike the rule's reference examples in rules.json.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from backend.indexing.chunking import ChunkingError, read_source
 
 CASES_FILE = PROJECT_ROOT / "eval" / "cases" / "cases.json"
 
-Difficulty = Literal["obvious", "subtle", "clean", "injection", "real", "unclear"]
+Difficulty = Literal["obvious", "subtle", "hard", "clean", "injection", "real", "unclear"]
 PATH_HINT = re.compile(r"^# \S+\.py$")  # the first line of every snippet file
 
 

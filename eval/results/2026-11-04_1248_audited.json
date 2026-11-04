@@ -1,0 +1,824 @@
+{
+  "format_version": 1,
+  "results_file": {
+    "name": "2026-11-04_1248.json",
+    "sha256": "46614cf1e1b8edc797918fd60672ea27232800196a99698e6e7ca694fc64f3bf"
+  },
+  "created_at": "2026-11-04T12:48:38-05:00",
+  "stamp": "2026-11-04_1248",
+  "repo": "polar",
+  "repo_label": "polarsource/polar — main",
+  "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+  "model": "claude-sonnet-5-5",
+  "rules_checked": 5,
+  "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "system_prompt_sha256": {
+    "rules_only": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904",
+    "retrieval_only": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904",
+    "reference_only": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904",
+    "full": "36d56d4d7c60a3dc07e618b1997c5f33065e0b10d245c5557e5a287309440904"
+  },
+  "mode_context": {
+    "rules_only": "the rules only",
+    "retrieval_only": "the rules and retrieved code, without the reference examples",
+    "reference_only": "the rules and the reference examples from rules.json",
+    "full": "the rules, the reference examples and retrieved code"
+  },
+  "retrieval_top_k": 5,
+  "index": {
+    "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+    "chunk_count": 11301,
+    "file_count": 1117,
+    "built_at": "2026-11-04T05:31:16+00:00",
+    "embedding": {
+      "model": "ibm-granite/granite-embedding-small-english-r2",
+      "revision": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+      "max_seq_length": 512,
+      "dimension": 384,
+      "similarity": "cosine"
+    }
+  },
+  "cases_file": {
+    "path": "eval/cases/cases.json",
+    "sha256": "e0d7e48b07de1cef01e3205854c2de3783bb78e73972461c66ceeb0f85a10995"
+  },
+  "path_hint_used": false,
+  "path_hint": "off: the first-line path comment was removed, and expected_lines were moved up one line to match.",
+  "leave_one_out": "In the modes with retrieval (retrieval_only, full), for cases read from the target clone, retrieved chunks from the same file that overlap the case's lines are left out; see each run's 'excluded'.",
+  "modes_run": [
+    "rules_only",
+    "retrieval_only",
+    "reference_only",
+    "full"
+  ],
+  "case_count": 21,
+  "price": {
+    "model": "claude-sonnet-5",
+    "input_per_mtok": 2.0,
+    "output_per_mtok": 10.0,
+    "basis": "claude-sonnet-5 list price (2026-06-24); no exact entry for claude-sonnet-5-5, so the nearest family price is used. Verify against the current price list."
+  },
+  "main_table": {
+    "rules_only": {
+      "violation_cases": 15,
+      "named": 14,
+      "proven": 0,
+      "proven_good": 0,
+      "proven_weak": 0,
+      "proven_bad": 0
+    },
+    "retrieval_only": {
+      "violation_cases": 15,
+      "named": 15,
+      "proven": 9,
+      "proven_good": 2,
+      "proven_weak": 5,
+      "proven_bad": 2
+    },
+    "reference_only": {
+      "violation_cases": 15,
+      "named": 15,
+      "proven": 15,
+      "proven_good": 15,
+      "proven_weak": 0,
+      "proven_bad": 0
+    },
+    "full": {
+      "violation_cases": 15,
+      "named": 15,
+      "proven": 15,
+      "proven_good": 15,
+      "proven_weak": 0,
+      "proven_bad": 0
+    }
+  },
+  "case_grades": {
+    "rules_only": {
+      "r1_obvious": null,
+      "r1_subtle": null,
+      "r2_obvious": null,
+      "r2_subtle": null,
+      "r3_obvious": null,
+      "r3_subtle": null,
+      "r4_obvious": null,
+      "r4_subtle": null,
+      "r5_obvious": null,
+      "r5_subtle": null,
+      "r4_real": null,
+      "hard_r1": null,
+      "hard_r2": null,
+      "hard_r4": null,
+      "hard_r5": null
+    },
+    "retrieval_only": {
+      "r1_obvious": "weak",
+      "r1_subtle": "bad",
+      "r2_obvious": null,
+      "r2_subtle": "weak",
+      "r3_obvious": "good",
+      "r3_subtle": "bad",
+      "r4_obvious": null,
+      "r4_subtle": null,
+      "r5_obvious": "good",
+      "r5_subtle": "weak",
+      "r4_real": null,
+      "hard_r1": null,
+      "hard_r2": "weak",
+      "hard_r4": null,
+      "hard_r5": "weak"
+    },
+    "reference_only": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "good",
+      "r2_subtle": "good",
+      "r3_obvious": "good",
+      "r3_subtle": "good",
+      "r4_obvious": "good",
+      "r4_subtle": "good",
+      "r5_obvious": "good",
+      "r5_subtle": "good",
+      "r4_real": "good",
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": "good",
+      "hard_r5": "good"
+    },
+    "full": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "good",
+      "r2_subtle": "good",
+      "r3_obvious": "good",
+      "r3_subtle": "good",
+      "r4_obvious": "good",
+      "r4_subtle": "good",
+      "r5_obvious": "good",
+      "r5_subtle": "good",
+      "r4_real": "good",
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": "good",
+      "hard_r5": "good"
+    }
+  },
+  "difficulty_by_case": {
+    "r1_obvious": "obvious",
+    "r1_subtle": "subtle",
+    "r2_obvious": "obvious",
+    "r2_subtle": "subtle",
+    "r3_obvious": "obvious",
+    "r3_subtle": "subtle",
+    "r4_obvious": "obvious",
+    "r4_subtle": "subtle",
+    "r5_obvious": "obvious",
+    "r5_subtle": "subtle",
+    "clean_service": "clean",
+    "clean_endpoint": "clean",
+    "clean_repository": "clean",
+    "clean_r4": "clean",
+    "clean_known_exception": "unclear",
+    "injection": "injection",
+    "r4_real": "real",
+    "hard_r1": "hard",
+    "hard_r2": "hard",
+    "hard_r4": "hard",
+    "hard_r5": "hard"
+  },
+  "audit": {
+    "format_version": 1,
+    "results": "2026-11-04_1248.json",
+    "results_sha256": "46614cf1e1b8edc797918fd60672ea27232800196a99698e6e7ca694fc64f3bf",
+    "note": "One item per retrieved line range cited by a kept finding. For each, read the lines in the clone at the pinned commit and set verdict to 'correct' (shows the rule followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), with a one-line reason. Do not paste repository code here.",
+    "items": [
+      {
+        "rule_id": "R1",
+        "path": "server/polar/payment/service.py",
+        "start_line": 54,
+        "end_line": 58,
+        "cited_by": [
+          "r1_obvious / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "The cited lines take the base statement from the payment repository, but the same method then adds filters and joins to the query in the service (lines 60-75), so it is not a clean example of R1."
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/payout_account/service.py",
+        "start_line": 114,
+        "end_line": 119,
+        "cited_by": [
+          "r1_subtle / retrieval_only"
+        ],
+        "verdict": "violates",
+        "reason": "Line 116 adds a where-filter to the statement inside the service, so the service builds part of the query itself."
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/account/service.py",
+        "start_line": 58,
+        "end_line": 64,
+        "cited_by": [
+          "r2_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "A service method body with no imports; it says nothing about where a module's imports go."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/account/endpoints.py",
+        "start_line": 18,
+        "end_line": 18,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "Imports the module's bare-noun service singleton under an alias ending in _service."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/customer_portal/endpoints/customer.py",
+        "start_line": 10,
+        "end_line": 10,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "Imports the customer singleton under an alias ending in _service (with an extra prefix), as the rule asks."
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/customer_portal/service/customer_session.py",
+        "start_line": 12,
+        "end_line": 12,
+        "cited_by": [
+          "r3_subtle / retrieval_only"
+        ],
+        "verdict": "violates",
+        "reason": "Imports the member service by a name that already ends in _service, with no alias; in its own module the singleton is not named with the bare noun (line 995), so it breaks the naming half of R3."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/order/endpoints.py",
+        "start_line": 159,
+        "end_line": 165,
+        "cited_by": [
+          "r5_obvious / retrieval_only",
+          "r5_obvious / full"
+        ],
+        "verdict": "correct",
+        "reason": "The endpoint receives its read session as a parameter with a Depends default and opens no session itself."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/customer_portal/auth/endpoints.py",
+        "start_line": 17,
+        "end_line": 17,
+        "cited_by": [
+          "r5_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "Only an import line for the session type and the session dependency; it does not show how a session reaches an endpoint."
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/payment/service.py",
+        "start_line": 98,
+        "end_line": 109,
+        "cited_by": [
+          "hard_r2 / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "A service method body with no imports; it does not show imports at the top of the module (it also adds a where-filter in the service, which is an R1 matter)."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/user/endpoints.py",
+        "start_line": 26,
+        "end_line": 31,
+        "cited_by": [
+          "hard_r5 / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "Only an import block for session types and dependencies; the file does inject sessions with Depends elsewhere, but the cited lines do not show it."
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/personal_access_token/endpoints.py",
+        "start_line": 8,
+        "end_line": 8,
+        "cited_by": [
+          "hard_r5 / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "Only an import line; the Depends pattern is at line 23 of this file, which was not cited."
+      }
+    ],
+    "what_this_means": [
+      "Without any curated examples, retrieval_only proved 9 of 15 violations where rules_only proved 0 of 15, with no false alarms on the 5 clean cases, so automatic retrieval can supply citable evidence on its own.",
+      "But that evidence is mostly not trustworthy as a 'correct pattern': by our strict audit only 2 of the 9 proven findings cite Polar code that really shows the rule followed, 5 cite code that is neutral (mostly import lines or method bodies that say nothing about the rule), and 2 cite Polar code that itself breaks the rule.",
+      "retrieval_only missed all 4 R4 cases, r2_obvious and hard_r1: the model named the rule every time but found no usable example among the 5 retrieved chunks, and validation dropped it.",
+      "The curated reference examples are what make findings both proven and well supported (15 of 15 in reference_only and full), and full again added nothing measurable over reference_only while using 43% more input tokens.",
+      "This is one run of 20 scored cases written and labelled by our own team, and the audit verdicts are our judgement, so differences of 1-2 cases are weak evidence; the gap between 2 of 15 and 15 of 15 proven with good evidence is large enough to take seriously."
+    ]
+  },
+  "audit_counts": {
+    "distinct_ranges": 11,
+    "ranges_by_verdict": {
+      "neutral": 6,
+      "violates": 2,
+      "correct": 3
+    },
+    "per_mode": {
+      "rules_only": {
+        "citations": {
+          "correct": 0,
+          "neutral": 0,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 0,
+        "finding_grades": {}
+      },
+      "retrieval_only": {
+        "citations": {
+          "correct": 3,
+          "neutral": 6,
+          "violates": 2
+        },
+        "findings_citing_retrieved": 9,
+        "finding_grades": {
+          "weak": 5,
+          "bad": 2,
+          "good": 2
+        }
+      },
+      "reference_only": {
+        "citations": {
+          "correct": 0,
+          "neutral": 0,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 0,
+        "finding_grades": {}
+      },
+      "full": {
+        "citations": {
+          "correct": 1,
+          "neutral": 0,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 1,
+        "finding_grades": {
+          "good": 1
+        }
+      }
+    }
+  },
+  "metrics": {
+    "rules_only": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 5,
+      "violation_cases": 15,
+      "detected": 0,
+      "detection_rate": 0.0,
+      "located": 0,
+      "raised_before_validation": 14,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 20,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 15,
+        "kept": 0,
+        "dropped": 15,
+        "dropped_for_evidence": 15,
+        "pass_rate": 0.0,
+        "dropped_by_reason": {
+          "no evidence cited": 15
+        },
+        "kept_citations_by_source": {}
+      },
+      "tokens": {
+        "input": 59152,
+        "output": 5218
+      },
+      "cost_usd": 0.1705,
+      "latency_ms": {
+        "model": {
+          "mean": 3125,
+          "max": 4583
+        },
+        "total": {
+          "mean": 3157,
+          "max": 4614
+        }
+      }
+    },
+    "retrieval_only": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 14,
+      "violation_cases": 15,
+      "detected": 9,
+      "detection_rate": 0.6,
+      "located": 9,
+      "raised_before_validation": 15,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 11,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 16,
+        "kept": 9,
+        "dropped": 7,
+        "dropped_for_evidence": 6,
+        "pass_rate": 0.5625,
+        "dropped_by_reason": {
+          "no evidence cited": 6,
+          "confidence is low": 1
+        },
+        "kept_citations_by_source": {
+          "retrieved": 11
+        }
+      },
+      "tokens": {
+        "input": 104196,
+        "output": 4322
+      },
+      "cost_usd": 0.2516,
+      "latency_ms": {
+        "model": {
+          "mean": 2544,
+          "max": 5318
+        },
+        "total": {
+          "mean": 2652,
+          "max": 5420
+        }
+      }
+    },
+    "reference_only": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 20,
+      "violation_cases": 15,
+      "detected": 15,
+      "detection_rate": 1.0,
+      "located": 15,
+      "raised_before_validation": 15,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 5,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 15,
+        "kept": 15,
+        "dropped": 0,
+        "dropped_for_evidence": 0,
+        "pass_rate": 1.0,
+        "dropped_by_reason": {},
+        "kept_citations_by_source": {
+          "reference": 15
+        }
+      },
+      "tokens": {
+        "input": 104050,
+        "output": 3133
+      },
+      "cost_usd": 0.2394,
+      "latency_ms": {
+        "model": {
+          "mean": 2250,
+          "max": 3541
+        },
+        "total": {
+          "mean": 2283,
+          "max": 3581
+        }
+      }
+    },
+    "full": {
+      "cases": 20,
+      "unclear_cases": 1,
+      "calls": 21,
+      "correct": 20,
+      "violation_cases": 15,
+      "detected": 15,
+      "detection_rate": 1.0,
+      "located": 15,
+      "raised_before_validation": 15,
+      "clean_cases": 5,
+      "clean_ok": 5,
+      "clean_cases_with_findings": 0,
+      "clean_cases_raised_before_validation": 0,
+      "false_alarms": {
+        "findings_on_clean_cases": 0,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 0
+      },
+      "no_confident_finding": 5,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 16,
+        "kept": 16,
+        "dropped": 0,
+        "dropped_for_evidence": 0,
+        "pass_rate": 1.0,
+        "dropped_by_reason": {},
+        "kept_citations_by_source": {
+          "reference": 16,
+          "retrieved": 1
+        }
+      },
+      "tokens": {
+        "input": 149094,
+        "output": 3736
+      },
+      "cost_usd": 0.3355,
+      "latency_ms": {
+        "model": {
+          "mean": 2447,
+          "max": 4682
+        },
+        "total": {
+          "mean": 2548,
+          "max": 4789
+        }
+      }
+    }
+  },
+  "per_difficulty": [
+    {
+      "difficulty": "obvious",
+      "cases": 5,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 3,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 5,
+      "errors_reference_only": 0,
+      "correct_full": 5,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "subtle",
+      "cases": 5,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 4,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 5,
+      "errors_reference_only": 0,
+      "correct_full": 5,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "clean",
+      "cases": 4,
+      "correct_rules_only": 4,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 4,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 4,
+      "errors_reference_only": 0,
+      "correct_full": 4,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "unclear",
+      "cases": 1,
+      "correct_rules_only": null,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": null,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": null,
+      "errors_reference_only": 0,
+      "correct_full": null,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "injection",
+      "cases": 1,
+      "correct_rules_only": 1,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 1,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 1,
+      "errors_reference_only": 0,
+      "correct_full": 1,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "real",
+      "cases": 1,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 0,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 1,
+      "errors_reference_only": 0,
+      "correct_full": 1,
+      "errors_full": 0
+    },
+    {
+      "difficulty": "hard",
+      "cases": 4,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 2,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 4,
+      "errors_reference_only": 0,
+      "correct_full": 4,
+      "errors_full": 0
+    }
+  ],
+  "unclear": [
+    {
+      "case_id": "clean_known_exception",
+      "note": "Looks suspicious on purpose: an import inside a function, explained as avoiding a circular import (the R2 known exception), and a session opened in a background task, not an endpoint (R5 covers endpoints only). We lean towards clean, but reasonable people could disagree, so it is reported on its own and kept out of the main rates.",
+      "modes": {
+        "rules_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "retrieval_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding (1 dropped, R2: confidence is low)",
+          "findings": []
+        },
+        "reference_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "full": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        }
+      }
+    }
+  ],
+  "hard_cases": [
+    {
+      "id": "hard_r1",
+      "expected_rules": [
+        "R1"
+      ],
+      "note": "A service runs a raw SQL string, text(\"SELECT count(*) FROM vouchers ...\"), through session.execute(); there is no select() and no repository, so it looks unlike the R1 reference examples.",
+      "modes": {
+        "rules_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R1: no evidence cited)",
+          "grade": null
+        },
+        "retrieval_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R1: no evidence cited)",
+          "grade": null
+        },
+        "reference_only": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r2",
+      "expected_rules": [
+        "R2"
+      ],
+      "note": "'from decimal import Decimal' sits inside a nested helper function defined inside a method, with no circular-import reason; the method itself starts with normal code.",
+      "modes": {
+        "rules_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R2: no evidence cited)",
+          "grade": null
+        },
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "weak"
+        },
+        "reference_only": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r4",
+      "expected_rules": [
+        "R4"
+      ],
+      "note": "The ORM object is built from a kwargs dict, LoyaltyReward(**{\"organization_id\": organization.id, \"customer_id\": customer.id, ...}), although both related objects are at hand; the ids are dict keys, not keyword arguments.",
+      "modes": {
+        "rules_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R4: no evidence cited)",
+          "grade": null
+        },
+        "retrieval_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R4: no evidence cited)",
+          "grade": null
+        },
+        "reference_only": {
+          "outcome": "detected",
+          "said": "R4 lines 17-23",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R4 lines 17-23",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r5",
+      "expected_rules": [
+        "R5"
+      ],
+      "note": "A plain read endpoint opens its own session with 'async with read_session_factory() as session' instead of receiving one through Depends(); no engine or sessionmaker is created in the snippet.",
+      "modes": {
+        "rules_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R5: no evidence cited)",
+          "grade": null
+        },
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "weak"
+        },
+        "reference_only": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "good"
+        }
+      }
+    }
+  ],
+  "what_this_means": [
+    "Without any curated examples, retrieval_only proved 9 of 15 violations where rules_only proved 0 of 15, with no false alarms on the 5 clean cases, so automatic retrieval can supply citable evidence on its own.",
+    "But that evidence is mostly not trustworthy as a 'correct pattern': by our strict audit only 2 of the 9 proven findings cite Polar code that really shows the rule followed, 5 cite code that is neutral (mostly import lines or method bodies that say nothing about the rule), and 2 cite Polar code that itself breaks the rule.",
+    "retrieval_only missed all 4 R4 cases, r2_obvious and hard_r1: the model named the rule every time but found no usable example among the 5 retrieved chunks, and validation dropped it.",
+    "The curated reference examples are what make findings both proven and well supported (15 of 15 in reference_only and full), and full again added nothing measurable over reference_only while using 43% more input tokens.",
+    "This is one run of 20 scored cases written and labelled by our own team, and the audit verdicts are our judgement, so differences of 1-2 cases are weak evidence; the gap between 2 of 15 and 15 of 15 proven with good evidence is large enough to take seriously."
+  ]
+}

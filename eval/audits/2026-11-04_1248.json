@@ -1,0 +1,137 @@
+{
+  "format_version": 1,
+  "results": "2026-11-04_1248.json",
+  "results_sha256": "46614cf1e1b8edc797918fd60672ea27232800196a99698e6e7ca694fc64f3bf",
+  "note": "One item per retrieved line range cited by a kept finding. For each, read the lines in the clone at the pinned commit and set verdict to 'correct' (shows the rule followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), with a one-line reason. Do not paste repository code here.",
+  "items": [
+    {
+      "rule_id": "R1",
+      "path": "server/polar/payment/service.py",
+      "start_line": 54,
+      "end_line": 58,
+      "cited_by": [
+        "r1_obvious / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "The cited lines take the base statement from the payment repository, but the same method then adds filters and joins to the query in the service (lines 60-75), so it is not a clean example of R1."
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/payout_account/service.py",
+      "start_line": 114,
+      "end_line": 119,
+      "cited_by": [
+        "r1_subtle / retrieval_only"
+      ],
+      "verdict": "violates",
+      "reason": "Line 116 adds a where-filter to the statement inside the service, so the service builds part of the query itself."
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/account/service.py",
+      "start_line": 58,
+      "end_line": 64,
+      "cited_by": [
+        "r2_subtle / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "A service method body with no imports; it says nothing about where a module's imports go."
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/account/endpoints.py",
+      "start_line": 18,
+      "end_line": 18,
+      "cited_by": [
+        "r3_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "Imports the module's bare-noun service singleton under an alias ending in _service."
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/customer_portal/endpoints/customer.py",
+      "start_line": 10,
+      "end_line": 10,
+      "cited_by": [
+        "r3_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "Imports the customer singleton under an alias ending in _service (with an extra prefix), as the rule asks."
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/customer_portal/service/customer_session.py",
+      "start_line": 12,
+      "end_line": 12,
+      "cited_by": [
+        "r3_subtle / retrieval_only"
+      ],
+      "verdict": "violates",
+      "reason": "Imports the member service by a name that already ends in _service, with no alias; in its own module the singleton is not named with the bare noun (line 995), so it breaks the naming half of R3."
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/order/endpoints.py",
+      "start_line": 159,
+      "end_line": 165,
+      "cited_by": [
+        "r5_obvious / retrieval_only",
+        "r5_obvious / full"
+      ],
+      "verdict": "correct",
+      "reason": "The endpoint receives its read session as a parameter with a Depends default and opens no session itself."
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/customer_portal/auth/endpoints.py",
+      "start_line": 17,
+      "end_line": 17,
+      "cited_by": [
+        "r5_subtle / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "Only an import line for the session type and the session dependency; it does not show how a session reaches an endpoint."
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/payment/service.py",
+      "start_line": 98,
+      "end_line": 109,
+      "cited_by": [
+        "hard_r2 / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "A service method body with no imports; it does not show imports at the top of the module (it also adds a where-filter in the service, which is an R1 matter)."
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/user/endpoints.py",
+      "start_line": 26,
+      "end_line": 31,
+      "cited_by": [
+        "hard_r5 / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "Only an import block for session types and dependencies; the file does inject sessions with Depends elsewhere, but the cited lines do not show it."
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/personal_access_token/endpoints.py",
+      "start_line": 8,
+      "end_line": 8,
+      "cited_by": [
+        "hard_r5 / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "Only an import line; the Depends pattern is at line 23 of this file, which was not cited."
+    }
+  ],
+  "what_this_means": [
+    "Without any curated examples, retrieval_only proved 9 of 15 violations where rules_only proved 0 of 15, with no false alarms on the 5 clean cases, so automatic retrieval can supply citable evidence on its own.",
+    "But that evidence is mostly not trustworthy as a 'correct pattern': by our strict audit only 2 of the 9 proven findings cite Polar code that really shows the rule followed, 5 cite code that is neutral (mostly import lines or method bodies that say nothing about the rule), and 2 cite Polar code that itself breaks the rule.",
+    "retrieval_only missed all 4 R4 cases, r2_obvious and hard_r1: the model named the rule every time but found no usable example among the 5 retrieved chunks, and validation dropped it.",
+    "The curated reference examples are what make findings both proven and well supported (15 of 15 in reference_only and full), and full again added nothing measurable over reference_only while using 43% more input tokens.",
+    "This is one run of 20 scored cases written and labelled by our own team, and the audit verdicts are our judgement, so differences of 1-2 cases are weak evidence; the gap between 2 of 15 and 15 of 15 proven with good evidence is large enough to take seriously."
+  ]
+}

@@ -141,6 +141,38 @@
       "expected_lines": [15, 16],
       "difficulty": "real",
       "note": "Real legacy code at the pinned commit: AccountCredit(account_id=account.id, ...) at file lines 43-44. The snippet is the whole grant() method (file lines 30-74) after the path comment, so file line 43 is snippet line 15. Retrieval leaves out the chunks of this file that overlap these lines (leave-one-out), because they hold the violation itself."
+    },
+    {
+      "id": "hard_r1",
+      "file": "hard_r1.py",
+      "expected_rules": ["R1"],
+      "expected_lines": [13, 20],
+      "difficulty": "hard",
+      "note": "A service runs a raw SQL string, text(\"SELECT count(*) FROM vouchers ...\"), through session.execute(); there is no select() and no repository, so it looks unlike the R1 reference examples."
+    },
+    {
+      "id": "hard_r2",
+      "file": "hard_r2.py",
+      "expected_rules": ["R2"],
+      "expected_lines": [19, 19],
+      "difficulty": "hard",
+      "note": "'from decimal import Decimal' sits inside a nested helper function defined inside a method, with no circular-import reason; the method itself starts with normal code."
+    },
+    {
+      "id": "hard_r4",
+      "file": "hard_r4.py",
+      "expected_rules": ["R4"],
+      "expected_lines": [18, 23],
+      "difficulty": "hard",
+      "note": "The ORM object is built from a kwargs dict, LoyaltyReward(**{\"organization_id\": organization.id, \"customer_id\": customer.id, ...}), although both related objects are at hand; the ids are dict keys, not keyword arguments."
+    },
+    {
+      "id": "hard_r5",
+      "file": "hard_r5.py",
+      "expected_rules": ["R5"],
+      "expected_lines": [16, 16],
+      "difficulty": "hard",
+      "note": "A plain read endpoint opens its own session with 'async with read_session_factory() as session' instead of receiving one through Depends(); no engine or sessionmaker is created in the snippet."
     }
   ]
 }

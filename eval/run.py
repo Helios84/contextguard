@@ -1,17 +1,19 @@
 """Run the labelled cases through the check pipeline in several context modes.
 
 Usage:
-    python -m eval.run --repo <name> [--modes rules_only,reference_only,full]
+    python -m eval.run --repo <name> [--modes rules_only,retrieval_only,reference_only,full]
                        [--no-path-hint] [--cases eval/cases/cases.json] [--dry-run]
 
 Every case is checked once per mode with the Stage 3 pipeline (run_check),
 with no retries. The modes (see eval/modes.py) differ only in the project
 code shown to the model:
     rules_only      the rules only
+    retrieval_only  the rules and retrieved code, no reference examples
     reference_only  the rules and the reference examples (retrieval off)
     full            rules, reference examples and retrieved code
-For a case read from the target clone, full mode leaves out the chunks of
-that same file that overlap the case's lines (see eval/leave_one_out.py).
+For a case read from the target clone, the modes with retrieval leave out the
+chunks of that same file that overlap the case's lines (see
+eval/leave_one_out.py).
 
 --no-path-hint sends the snippets without their first-line path comment.
 
@@ -64,10 +66,19 @@ from eval.metrics import (
     FindingRecord,
     RetrievedRef,
     Runs,
+    cost_usd,
     describe,
     outcome,
 )
-from eval.modes import ALL_MODES, CONTEXT, Mode, mode_repo, mode_retriever, parse_modes
+from eval.modes import (
+    ALL_MODES,
+    CONTEXT,
+    RETRIEVAL_MODES,
+    Mode,
+    mode_repo,
+    mode_retriever,
+    parse_modes,
+)
 from eval.results import (
     RESULTS_DIR,
     ResultsExist,
@@ -182,9 +193,9 @@ def build_meta(
             else "off: the first-line path comment was removed, and expected_lines were "
             "moved up one line to match."
         ),
-        "leave_one_out": "In full mode, for cases read from the target clone, retrieved chunks "
-        "from the same file that overlap the case's lines are left out; see each run's "
-        "'excluded'.",
+        "leave_one_out": "In the modes with retrieval (retrieval_only, full), for cases read "
+        "from the target clone, retrieved chunks from the same file that overlap the case's "
+        "lines are left out; see each run's 'excluded'.",
     }
 
 
@@ -206,7 +217,7 @@ def _record(
 ) -> CaseRun:
     retrieved = result.retrieved
     self_retrieved = None
-    if case.source is not None and mode == "full":
+    if case.source is not None and mode in RETRIEVAL_MODES:
         src = case.source
         self_retrieved = any(
             b.path == src.path and b.start_line <= src.end_line and b.end_line >= src.start_line
@@ -381,8 +392,12 @@ def dry_run(
     input_tokens = round(sum(chars_by_mode.values()) / CHARS_PER_TOKEN)
     output_tokens = calls * DRY_RUN_OUTPUT_TOKENS
     echo("")
+    per_mode_output = len(case_set.cases) * DRY_RUN_OUTPUT_TOKENS
     for mode, chars in chars_by_mode.items():
-        echo(f"{mode:<15} about {round(chars / CHARS_PER_TOKEN):>8,} input tokens")
+        tokens = round(chars / CHARS_PER_TOKEN)
+        usd = cost_usd(tokens, per_mode_output, price)
+        cost = "" if usd is None else f", about ${usd:.2f}"
+        echo(f"{mode:<15} {len(case_set.cases)} calls, about {tokens:>8,} input tokens{cost}")
     echo(f"{calls} model calls; about {input_tokens:,} input and {output_tokens:,} output tokens.")
     if price is None:
         echo("No price known for this model; cost not estimated.")

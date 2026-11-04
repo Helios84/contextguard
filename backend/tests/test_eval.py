@@ -186,12 +186,14 @@ class MarkerClient:
         self.calls.append(kwargs)
         user = kwargs["messages"][0]["content"]
         snippet = user.split("<snippet>")[1].split("</snippet>")[0]
-        if "<retrieved_code>\n(none)" not in user:
-            mode = "full"
-        elif "<reference_examples>\n(none)" in user:
-            mode = "rules_only"
-        else:
-            mode = "reference_only"
+        no_reference = "<reference_examples>\n(none)" in user
+        no_retrieved = "<retrieved_code>\n(none)" in user
+        mode = {
+            (True, True): "rules_only",
+            (True, False): "retrieval_only",
+            (False, True): "reference_only",
+            (False, False): "full",
+        }[(no_reference, no_retrieved)]
         for marker, error in self.errors.items():
             if marker in snippet:
                 raise error
@@ -650,8 +652,7 @@ def test_parse_modes_keeps_the_standard_order() -> None:
 def test_rules_only_shows_no_project_code_and_drops_unbacked_findings(
     repo: Repository, cases_file: Path, tmp_path: Path
 ) -> None:
-    from eval.modes import ALL_MODES
-
+    ALL_MODES = ("rules_only", "reference_only", "full")  # retrieval_only is tested below
     finding = q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")
     client = MarkerClient(answers={("V-MARK", m): [finding] for m in ALL_MODES})
     case_set, runs = evaluate(repo, cases_file, client, tmp_path, modes=ALL_MODES)
@@ -735,3 +736,238 @@ def test_no_path_hint_removes_the_comment_and_moves_expected_lines(
     shifted = {c.id: c.expected_lines for c in without_path_hint(case_set).cases}
     assert shifted == {"h1": (3, 4), "legacy": (3, 3), "bare": None}
     assert h1.expected_lines == (4, 5)  # the loaded cases are not changed
+
+
+# ---- retrieval_only, hard cases and the evidence audit ------------------------
+
+
+def finding_citing(
+    start: int, quote: str, evidence_id: str, line: int, evidence_quote: str
+) -> dict[str, Any]:
+    return {
+        "rule_id": "Q1", "snippet_start_line": start, "snippet_end_line": start,
+        "snippet_quote": quote, "explanation": "The service runs a query itself.",
+        "evidence": [{"evidence_id": evidence_id, "start_line": line, "end_line": line,
+                      "quote": evidence_quote}],
+        "confidence": "high",
+    }
+
+
+V1_QUOTE = "statement = select(Coupon).where(Coupon.id == id)"
+LEGACY_QUOTE = "result = await session.execute(select(Legacy))"
+# retrieval_only evidence: E1, E2 = retrieved chunks; no reference blocks.
+AUDIT_ANSWERS = {
+    # v1 sees [legacy chunk, order chunk]; it cites the legacy chunk, which breaks Q1.
+    ("V-MARK", "retrieval_only"): [finding_citing(3, V1_QUOTE, "E1", 5, LEGACY_QUOTE)],
+    # The legacy case sees only the order chunk (leave-one-out); line 41 follows Q1.
+    ("LEGACY-MARK", "retrieval_only"): [
+        finding_citing(4, LEGACY_QUOTE, "E1", 41, "return await repo.get_by_id(id)")
+    ],
+    # A false alarm on the clean case, citing a line that shows nothing about Q1.
+    ("CLEAN-MARK", "retrieval_only"): [
+        finding_citing(3, "repository = CouponRepository.from_session(session)", "E2", 40,
+                       "async def get(self, session, id):")
+    ],
+    ("V-MARK", "full"): [q1_finding(3, 4, V1_QUOTE)],  # cites reference block E1
+}
+
+
+def test_system_prompt_is_identical_in_all_four_modes(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from datetime import datetime
+
+    from eval.modes import ALL_MODES
+
+    assert ALL_MODES == ("rules_only", "retrieval_only", "reference_only", "full")
+    client = MarkerClient()
+    evaluate(repo, cases_file, client, tmp_path, modes=ALL_MODES)
+    assert len(client.calls) == 4 * 3
+    assert len({c["system"] for c in client.calls}) == 1  # byte for byte
+    meta = eval_cli.build_meta(repo, "m", cases_file, {}, datetime.now().astimezone(),
+                               ALL_MODES, False)
+    assert set(meta["system_prompt_sha256"]) == set(ALL_MODES)
+    assert len(set(meta["system_prompt_sha256"].values())) == 1
+
+
+def test_retrieval_only_shows_retrieved_code_but_no_reference_examples(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval.modes import mode_repo
+
+    rules_file = tmp_path / "repos" / "demo" / "rules.json"
+    before = rules_file.read_bytes()
+    client = MarkerClient(answers=AUDIT_ANSWERS)
+    _, runs = evaluate(repo, cases_file, client, tmp_path, modes=("retrieval_only",))
+
+    user = client.calls[0]["messages"][0]["content"]
+    assert "<reference_examples>\n(none)" in user
+    assert "shop/order/service.py" in user and "shop/legacy/service.py" in user
+    assert "CouponRepository.from_session" not in user.split("</snippet>")[1]  # no reference code
+    assert all(r.reference_blocks == 0 for r in runs["retrieval_only"].values())
+    assert all(not r.examples for r in mode_repo(repo, "retrieval_only").rules.rules)
+    # The rules are stripped in memory only.
+    assert rules_file.read_bytes() == before
+    assert all(r.examples for r in repo.rules.rules)
+    reloaded = load_repository("demo", tmp_path / "repos", environ={})
+    assert all(r.examples for r in reloaded.rules.rules)
+
+    # Same validation, and the finding's evidence is retrieved code.
+    v1 = runs["retrieval_only"]["v1"]
+    assert [e.source for f in v1.findings for e in f.evidence] == ["retrieved"]
+    # Same leave-one-out as full mode, with the left-out chunk recorded.
+    legacy = runs["retrieval_only"]["legacy"]
+    assert [(e.path, e.start_line) for e in legacy.excluded] == [("shop/legacy/service.py", 4)]
+    assert legacy.self_retrieved is False
+    assert [r.path for r in legacy.retrieved] == ["shop/order/service.py"]
+
+
+def test_retrieval_only_drops_a_citation_of_a_reference_line(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    # q1_finding cites E1 line 8 (a reference line); in retrieval_only E1 is the
+    # retrieved legacy chunk (lines 4-6), so validation drops the finding.
+    client = MarkerClient(answers={("V-MARK", "retrieval_only"): [q1_finding(3, 4, V1_QUOTE)]})
+    _, runs = evaluate(repo, cases_file, client, tmp_path, modes=("retrieval_only",))
+    run = runs["retrieval_only"]["v1"]
+    assert run.findings == [] and "outside the block" in run.dropped[0].reason
+
+
+def test_hard_cases_load_and_break_exactly_one_rule() -> None:
+    """The four hard cases: valid expected lines, and no accidental second violation."""
+    import re
+
+    from backend.config import read_json
+    from eval.dataset import without_path_hint
+
+    case_set = CaseSet.model_validate(read_json(CASES_FILE))
+    hard = {c.id: c for c in case_set.cases if c.difficulty == "hard"}
+    assert sorted(hard) == ["hard_r1", "hard_r2", "hard_r4", "hard_r5"]
+    shifted = {c.id: c.expected_lines for c in without_path_hint(case_set).cases}
+    marker = {"R1": "session.execute", "R2": "import ", "R4": '_id": ', "R5": "async with "}
+    # A rough sign of each rule being broken, to check that the other rules stay clean.
+    breaks = {
+        "R1": lambda line: "session.execute" in line or "select(" in line,
+        "R2": lambda line: line.startswith((" ", "\t"))
+        and line.strip().startswith(("import ", "from ")),
+        "R3": lambda line: bool(re.match(r"from \S+\.service import \w+$", line)),
+        "R4": lambda line: bool(re.search(r"\b\w+_id\s*=\s*\w+\.id\b|_id\": \w+\.id", line)),
+        "R5": lambda line: "async with" in line or "sessionmaker(" in line,
+    }
+    for case in hard.values():
+        assert case.file is not None and case.note
+        lines = prepare_snippet((CASES_FILE.parent / case.file).read_text(encoding="utf-8"))
+        assert 10 <= len(lines) <= 30, case.id
+        assert PATH_HINT.match(lines[0]), case.id
+        assert len(case.expected_rules) == 1
+        (rule,) = case.expected_rules
+        first, last = case.expected_lines
+        assert 2 <= first <= last <= len(lines)
+        assert any(marker[rule] in line for line in lines[first - 1 : last]), case.id
+        # Without the path hint, the shifted lines still point at the same code.
+        no_hint, (first, last) = lines[1:], shifted[case.id]
+        assert any(marker[rule] in line for line in no_hint[first - 1 : last]), case.id
+        for other, broken in breaks.items():
+            if other != rule:
+                assert not any(broken(line) for line in lines), (case.id, other)
+
+
+def _audit_results(repo: Repository, cases_file: Path, tmp_path: Path) -> Path:
+    """Run all four modes with the fake client and write a results file."""
+    from eval.modes import ALL_MODES, CONTEXT
+
+    client = MarkerClient(answers=AUDIT_ANSWERS)
+    case_set, runs = evaluate(repo, cases_file, client, tmp_path, modes=ALL_MODES)
+    meta = {
+        "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
+        "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"],
+        "system_prompt_sha256": {m: "0" * 64 for m in ALL_MODES},
+        "mode_context": {m: CONTEXT[m] for m in ALL_MODES},
+        "retrieval_top_k": 5, "index": {"chunk_count": 2},
+        "cases_file": {"path": "c.json", "sha256": "1" * 64},
+        "path_hint_used": True, "path_hint": "on", "leave_one_out": "on",
+    }
+    report = build_report(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs,
+                          price=None)
+    path = tmp_path / "results" / "2026-01-01_1000.json"
+    write_new(path, json.dumps(report, indent=2) + "\n")
+    return path
+
+
+VERDICTS = {
+    ("shop/legacy/service.py", 5): ("violates", "the service runs the query itself"),
+    ("shop/order/service.py", 41): ("correct", "goes through the repository"),
+    ("shop/order/service.py", 40): ("neutral", "a method signature only"),
+}
+
+
+def test_audit_counts_good_neutral_and_bad_evidence(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval import audit
+
+    results = _audit_results(repo, cases_file, tmp_path)
+    sheet = audit.worksheet(results)
+    assert sorted((i.path, i.start_line) for i in sheet.items) == sorted(VERDICTS)
+    assert all(i.verdict is None for i in sheet.items)
+    by_range = {(i.path, i.start_line): i for i in sheet.items}
+    assert by_range[("shop/legacy/service.py", 5)].cited_by == ["v1 / retrieval_only"]
+
+    with pytest.raises(audit.AuditError, match="without a verdict"):
+        audit.verdicts(sheet)
+    for item in sheet.items:
+        item.verdict, item.reason = VERDICTS[(item.path, item.start_line)]
+    sheet.what_this_means = ["A test run."]
+
+    summary = audit.build_summary(results, sheet)
+    table = summary["main_table"]
+    assert table["retrieval_only"] == {
+        "violation_cases": 2, "named": 2, "proven": 2,
+        "proven_good": 1, "proven_weak": 0, "proven_bad": 1,  # bad: v1 cites legacy code
+    }
+    assert table["rules_only"]["proven"] == 0
+    assert table["full"]["proven"] == 1 and table["full"]["proven_good"] == 1  # reference
+    assert summary["case_grades"]["retrieval_only"] == {"v1": "bad", "legacy": "good"}
+    counts = summary["audit_counts"]["per_mode"]["retrieval_only"]
+    assert counts["citations"] == {"correct": 1, "neutral": 1, "violates": 1}
+    assert counts["finding_grades"] == {"bad": 1, "good": 1, "weak": 1}  # weak: the false alarm
+    assert summary["audit_counts"]["per_mode"]["full"]["findings_citing_retrieved"] == 0
+
+    md = audit.render_summary(summary)
+    assert "| …proven, but with bad evidence | 0 / 2 | 1 / 2 | 0 / 2 | 0 / 2 |" in md
+    assert "| …proven with good evidence | 0 / 2 | 1 / 2 | 0 / 2 | 1 / 2 |" in md
+    assert "## 7. What this means" in md and "A test run." in md
+    dumped = json.dumps(summary) + md
+    for code in ("LEGACY-MARK", "select(Legacy)", "repo.get_by_id", "CouponRepository"):
+        assert code not in dumped
+
+
+def test_audit_never_overwrites_and_checks_the_results_file(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval import audit
+
+    results = _audit_results(repo, cases_file, tmp_path)
+    audits = tmp_path / "audits"
+    args = ["--results", str(results), "--audits-dir", str(audits)]
+    assert audit.main(["worksheet", *args]) == 0
+    sheet_path = audits / results.name
+    first = sheet_path.read_text(encoding="utf-8")
+    assert audit.main(["worksheet", *args]) == 1
+    assert sheet_path.read_text(encoding="utf-8") == first  # filled-in judgements are kept
+
+    data = json.loads(first)
+    for item in data["items"]:
+        item["verdict"], item["reason"] = VERDICTS[(item["path"], item["start_line"])]
+    data["what_this_means"] = ["A test run."]
+    sheet_path.write_text(json.dumps(data), encoding="utf-8")
+    assert audit.main(["summary", *args]) == 0
+    json_path, md_path = audit.audited_paths(results)
+    written = md_path.read_text(encoding="utf-8")
+    assert audit.main(["summary", *args]) == 1
+    assert md_path.read_text(encoding="utf-8") == written and json_path.exists()
+
+    other = dict(data, results_sha256="0" * 64)
+    with pytest.raises(audit.AuditError, match="not this results file"):
+        audit.build_summary(results, audit.AuditFile.model_validate(other))

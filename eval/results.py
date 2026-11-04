@@ -97,7 +97,15 @@ def limitations(cases: Sequence[Case], modes: Sequence[str], path_hint: bool) ->
             "model may therefore report nothing, and any finding it does make is dropped by "
             "validation. 'Raised before validation' shows what the model noticed anyway."
         )
-    if "full" in modes:
+    if "retrieval_only" in modes:
+        items.append(
+            "retrieval_only has no reference examples, so any evidence a finding cites is "
+            "retrieved code. Validation checks that the citation is real, not that the cited "
+            "code follows the rule; the target project has legacy code that breaks its own "
+            "rules. Whether the cited code shows the correct pattern needs a separate evidence "
+            "audit."
+        )
+    if "full" in modes or "retrieval_only" in modes:
         items.append(
             "Cases read from the target clone use leave-one-out retrieval: chunks of the same "
             "file that overlap the case's lines are left out, so the model is not shown the "
