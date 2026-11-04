@@ -2,21 +2,44 @@
 import { START_COMMAND } from '../api/backend.js';
 import { useAppState } from '../state/AppState.jsx';
 
+function Line({ tone, children, titleClass = '' }) {
+  return (
+    <p className={`backend-status__line backend-status__line--${tone}`}>
+      <i className="connection__dot" aria-hidden="true" />
+      <span className={titleClass}>{children}</span>
+    </p>
+  );
+}
+
 export default function BackendStatus() {
   const { backend, connectBackend } = useAppState();
 
   if (backend.status === 'mock') {
-    return <p className="sidebar__footer">Demo · mock data</p>;
+    return (
+      <div className="backend-status">
+        <Line tone="demo">Demo · mock data</Line>
+      </div>
+    );
   }
   if (backend.status === 'connecting') {
-    return <p className="sidebar__footer status-dot">Connecting to backend…</p>;
+    return (
+      <div className="backend-status">
+        <Line tone="waiting">Connecting to backend…</Line>
+      </div>
+    );
   }
   if (backend.status === 'connected') {
-    return <p className="sidebar__footer status-dot status--ok">Backend connected</p>;
+    return (
+      <div className="backend-status">
+        <Line tone="ok">Backend connected</Line>
+      </div>
+    );
   }
   return (
-    <div className="sidebar__footer status status--down">
-      <p className="status__title status-dot">Backend not reachable</p>
+    <div className="backend-status status">
+      <Line tone="down" titleClass="status__title">
+        Backend not reachable
+      </Line>
       <p className="status__hint">
         Start it with <code>{START_COMMAND}</code>
       </p>

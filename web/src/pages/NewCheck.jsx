@@ -1,14 +1,18 @@
 // Start screen: choose the input, then run a check against the project rules.
 // In live mode the snippet tab runs a real check; the diff and pull request
 // tabs stay on mock data and say so.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { START_COMMAND } from '../api/backend.js';
 import Badge from '../components/Badge.jsx';
 import DemoControls from '../components/DemoControls.jsx';
+import Hero from '../components/Hero.jsx';
+import StatsRow from '../components/StatsRow.jsx';
 import { LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { PULL_REQUESTS, REPOSITORIES, SAMPLE_DIFF, SAMPLE_SNIPPET } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
+import { totalDecisions } from '../state/historyEntries.js';
+import { useProjectInfo } from '../state/projectInfo.js';
 
 const TABS = [
   { id: 'snippet', label: 'Paste snippet' },
@@ -18,6 +22,10 @@ const TABS = [
 
 const PR_LATER = 'Pull request selection arrives in a later phase. For this demo, paste the diff instead.';
 const DEMO_TABS_NOTE = 'Demo data: the diff and pull request tabs show mock results in this phase. Only Paste snippet runs a real check.';
+const SENT_NOTE = {
+  live: 'Snippets are sent to the Anthropic API for checking.',
+  mock: 'Demo: nothing is sent. Live checks send snippets to the Anthropic API.',
+};
 
 function LiveRepoBadge({ backend }) {
   if (backend.status === 'connecting') return <Badge tone="neutral">Connecting to backend…</Badge>;
@@ -37,6 +45,17 @@ export default function NewCheck() {
   // message: { tone: 'warning' | 'info', text, action? }
   const [message, setMessage] = useState(null);
   const [selectedPr, setSelectedPr] = useState(null);
+  // The hero buttons switch the tab, then bring the input into view.
+  const [focusRequest, setFocusRequest] = useState(0);
+  const panelRef = useRef(null);
+  const inputRef = useRef(null);
+  const project = useProjectInfo();
+
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    panelRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    inputRef.current?.focus({ preventScroll: true });
+  }, [focusRequest]);
 
   const liveSnippet = isLive && inputMode === 'snippet';
   const ruleCount = liveSnippet ? (backend.health?.rules_checked ?? 0) : enabledRules.length;
@@ -46,6 +65,11 @@ export default function NewCheck() {
   function changeTab(id) {
     state.setInputMode(id);
     setMessage(null);
+  }
+
+  function startWith(id) {
+    changeTab(id);
+    setFocusRequest((count) => count + 1);
   }
 
   function editDraft(text) {
@@ -86,12 +110,25 @@ export default function NewCheck() {
 
   return (
     <div className="page">
-      <header className="page__header">
+      <Hero
+        repository={project.repository}
+        ruleCount={project.ruleCount}
+        onSnippet={() => startWith('snippet')}
+        onDiff={() => startWith('diff')}
+      />
+      <StatsRow
+        ruleCount={project.ruleCount}
+        checks={state.history.length}
+        decisions={totalDecisions(state.history, state.decisions)}
+        note={isLive ? SENT_NOTE.live : SENT_NOTE.mock}
+      />
+
+      <header className="page__header page__header--section">
         <h1>New check</h1>
         <p className="page__subtitle">Paste code or a diff to see where it breaks this project’s written conventions.</p>
       </header>
 
-      <div className="panel">
+      <div className="panel" ref={panelRef}>
         <div className="repo-row">
           <label className="field">
             <span className="field__label">Repository</span>
@@ -174,6 +211,7 @@ export default function NewCheck() {
               </span>
             </div>
             <textarea
+              ref={inputRef}
               className="editor__input"
               aria-label={inputMode === 'diff' ? 'Diff to check' : 'Code to check'}
               value={code}

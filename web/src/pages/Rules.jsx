@@ -1,5 +1,6 @@
 // The project rules ContextGuard checks. Mock mode: each rule has an on/off
 // switch. Live mode: the real rules from the backend; every check uses all of them.
+import { TriangleAlert } from 'lucide-react';
 import { START_COMMAND } from '../api/backend.js';
 import EmptyState from '../components/EmptyState.jsx';
 import { RULES_SOURCE } from '../data/mockData.js';
@@ -17,6 +18,7 @@ function LiveRules() {
         </header>
         <EmptyState
           tone={backend.status === 'connecting' ? 'neutral' : 'warning'}
+          icon={backend.status === 'connecting' ? <span className="spinner" aria-hidden="true" /> : <TriangleAlert size={28} aria-hidden="true" />}
           title={backend.status === 'connecting' ? 'Loading rules…' : 'Rules are not available'}
           action={
             backend.status === 'unreachable' && (

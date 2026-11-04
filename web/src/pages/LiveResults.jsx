@@ -1,5 +1,6 @@
 // Results of a real check from the backend. States: running, error,
 // findings, and "No confident finding" when no finding survived validation.
+import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import CodePanel from '../components/CodePanel.jsx';
 import EmptyState from '../components/EmptyState.jsx';
@@ -69,6 +70,7 @@ export default function LiveResults({ check }) {
         <EmptyState
           tone="warning"
           title="Check did not run"
+          icon={<TriangleAlert size={28} aria-hidden="true" />}
           action={
             <button type="button" className="button button--primary" onClick={() => navigate('/')}>
               Back to New check
@@ -84,7 +86,7 @@ export default function LiveResults({ check }) {
           <CodePanel code={check.code} title="Checked snippet" marks={snippetMarks(findings)} />
 
           {findings.length === 0 ? (
-            <EmptyState title="No confident finding.">
+            <EmptyState title="No confident finding." icon={<ShieldCheck size={28} aria-hidden="true" />}>
               <p>Checked against {ruleCount} project rules. Other issues are not covered.</p>
               <p className="muted">
                 ContextGuard reports a finding only when it can cite a rule and an example from this repository.

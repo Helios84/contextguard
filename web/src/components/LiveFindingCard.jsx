@@ -1,6 +1,7 @@
 // One finding from a real check: the rule, the explanation, the snippet
 // lines it is about, and the repository code cited as evidence. Accept and
 // Dismiss are saved in the backend's decision log; Dismiss needs a reason.
+import { FileCode } from 'lucide-react';
 import { useState } from 'react';
 import Badge from './Badge.jsx';
 import CodePanel from './CodePanel.jsx';
@@ -39,6 +40,7 @@ function EvidenceCard({ item }) {
   return (
     <li className="evidence evidence--live">
       <div className="evidence__head">
+        <FileCode size={15} aria-hidden="true" className="evidence__icon" />
         <span className="evidence__file">
           {block.path}:{item.start_line}-{item.end_line}
         </span>

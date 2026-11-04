@@ -1,39 +1,23 @@
 // Past checks, newest first: mock entries plus every check run in this session.
+import { History as HistoryIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import DemoControls from '../components/DemoControls.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { INPUT_TYPE_LABELS } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
+import { countDecisions, useOpenEntry } from '../state/historyEntries.js';
 import { formatTime } from '../utils/format.js';
-
-// Accepted and dismissed counts for one history entry.
-function countDecisions(entry, decisions) {
-  if (!entry.check) return { accepted: entry.accepted, dismissed: entry.dismissed };
-  const made = Object.values(decisions[entry.check.id] ?? {});
-  return {
-    accepted: made.filter((d) => d === 'accepted').length,
-    dismissed: made.filter((d) => d === 'dismissed').length,
-  };
-}
 
 export default function History() {
   const navigate = useNavigate();
-  const { history, decisions, clearHistory, openCheck, notify, isLive } = useAppState();
+  const { history, decisions, clearHistory, isLive } = useAppState();
+  const view = useOpenEntry();
 
   // In live mode, checks that did not go through the backend are mock data.
   const inputLabel = (entry) =>
     isLive && !entry.check?.live
       ? `${INPUT_TYPE_LABELS[entry.inputType]} · Demo data`
       : INPUT_TYPE_LABELS[entry.inputType];
-
-  function view(entry) {
-    if (entry.check) {
-      openCheck(entry.check);
-      navigate('/results');
-    } else {
-      notify('Opening checks from earlier sessions arrives in a later phase, when history is stored by the backend.');
-    }
-  }
 
   return (
     <div className="page">
@@ -45,6 +29,7 @@ export default function History() {
       {history.length === 0 ? (
         <EmptyState
           title="No checks yet"
+          icon={<HistoryIcon size={28} aria-hidden="true" />}
           action={
             <button type="button" className="button button--primary" onClick={() => navigate('/')}>
               Go to New check
@@ -54,7 +39,7 @@ export default function History() {
           <p>Run your first check to see it here</p>
         </EmptyState>
       ) : (
-        <div className="panel panel--flush">
+        <div className="panel panel--flush panel--table">
           <table className="table">
             <thead>
               <tr>

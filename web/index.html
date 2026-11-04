@@ -4,7 +4,32 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>ContextGuard</title>
+    <script>
+      // Pick the theme before the page is drawn, so dark mode never flashes
+      // light first: the saved choice if there is one, else the system setting.
+      (function () {
+        var root = document.documentElement;
+        var saved = null;
+        try {
+          saved = localStorage.getItem('contextguard.theme');
+        } catch (error) {
+          saved = null;
+        }
+        if (saved === 'light' || saved === 'dark') {
+          root.dataset.theme = saved;
+          root.dataset.themeSaved = '';
+        } else {
+          var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          root.dataset.theme = dark ? 'dark' : 'light';
+        }
+      })();
+    </script>
+    <style>
+      html { background: #f6f8f7; }
+      html[data-theme='dark'] { background: #121b22; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
