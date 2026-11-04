@@ -1,7 +1,7 @@
 {
   "repository": "polarsource/polar",
   "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
-  "note": "Every rule is taken from Polar's own documentation, written by its maintainers. Paths are relative to the Polar repository root.",
+  "note": "Every rule is taken from Polar's own documentation, written by its maintainers. Paths are relative to the Polar repository root. Example files were chosen so that the whole file follows the rule, not just the cited line.",
   "rules": [
     {
       "id": "R1",
@@ -10,14 +10,14 @@
       "source": "server/AGENTS.md, section \"Repository Pattern\" (\"ALL database queries MUST be in repository files.\")",
       "examples": [
         {
-          "file": "server/polar/order/service.py",
-          "line": 364,
-          "note": "service gets data through OrderRepository.from_session(session)"
+          "file": "server/polar/billing_entry/service.py",
+          "line": 76,
+          "note": "service gets data through BillingEntryRepository.from_session(session); this file has no direct queries"
         },
         {
           "file": "server/polar/order/repository.py",
-          "line": 1,
-          "note": "the queries themselves live in the repository"
+          "line": 120,
+          "note": "the query itself (select(...)) lives in the repository"
         }
       ],
       "known_exceptions": "Some older services in Polar still contain direct queries (legacy code). Retrieved evidence for this rule must come from code that follows it."
@@ -29,9 +29,9 @@
       "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Imports\"; CONTRIBUTING.md, \"Place all imports at the top of files\"",
       "examples": [
         {
-          "file": "server/polar/order/service.py",
+          "file": "server/polar/billing_entry/service.py",
           "line": 1,
-          "note": "all imports at module top"
+          "note": "all imports at module top; no imports inside functions in this file"
         }
       ],
       "known_exceptions": "A few older modules import inside functions to avoid circular imports."
@@ -43,9 +43,9 @@
       "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Service singletons & imports\"",
       "examples": [
         {
-          "file": "server/polar/order/service.py",
-          "line": 25,
-          "note": "from polar.customer.service import customer as customer_service"
+          "file": "server/polar/billing_entry/service.py",
+          "line": 15,
+          "note": "from polar.billing_interval.service import billing_interval as billing_interval_service"
         }
       ]
     },
@@ -53,12 +53,12 @@
       "id": "R4",
       "name": "Pass related ORM objects, not ids",
       "text": "When creating an ORM object, set the related object, not its foreign-key id. Write Model(case=case, author_user=user), not Model(case_id=case.id, author_user_id=user.id).",
-      "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Creating ORM objects - pass objects, not ids\"",
+      "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Creating ORM objects — pass objects, not ids\"",
       "examples": [
         {
-          "file": "server/polar/support_case/service.py",
-          "line": 197,
-          "note": "SupportCaseMessage(case=case, ..., author_user=author_user, ...)"
+          "file": "server/polar/wallet/service.py",
+          "line": 118,
+          "note": "Wallet(type=..., currency=currency, customer=customer)"
         }
       ]
     },
@@ -69,8 +69,8 @@
       "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Imports\" (\"use FastAPI dependency injection for sessions, repositories, and services\")",
       "examples": [
         {
-          "file": "server/polar/order/endpoints.py",
-          "line": 97,
+          "file": "server/polar/wallet/endpoints.py",
+          "line": 26,
           "note": "session: AsyncReadSession = Depends(get_db_read_session)"
         }
       ]

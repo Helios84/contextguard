@@ -1,0 +1,22 @@
+{
+  "name": "polar",
+  "label": "polarsource/polar — main",
+  "url": "https://github.com/polarsource/polar",
+  "license": "Apache-2.0",
+  "path": "../polar",
+  "path_env": "CONTEXTGUARD_POLAR_PATH",
+  "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+  "include": ["server/polar/"],
+  "exclude": [
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+    "**/migrations/**",
+    "**/alembic/**",
+    "**/__pycache__/**",
+    "**/*_pb2.py",
+    "**/*.generated.py",
+    "**/_generated/**"
+  ]
+}
