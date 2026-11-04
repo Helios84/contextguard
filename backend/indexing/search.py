@@ -12,25 +12,49 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 
 from backend.config import INDEX_DIR, REPOS_DIR, list_repositories, load_config
 from backend.indexing.embedder import Embedder, ModelNotDownloaded, SentenceTransformerEmbedder
-from backend.indexing.store import Hit, IndexNotFound, index_dir, load_index, search_vectors
+from backend.indexing.store import (
+    Hit,
+    IndexNotFound,
+    LoadedIndex,
+    index_dir,
+    load_index,
+    search_vectors,
+)
 
 
 class SearchError(RuntimeError):
     pass
 
 
-def search_repo(
+class Searcher:
+    """A loaded index and embedding model, kept in memory for many searches."""
+
+    def __init__(self, loaded: LoadedIndex, embedder: Embedder) -> None:
+        self.loaded = loaded
+        self.embedder = embedder
+        self._lock = threading.Lock()  # one encode at a time; searches are short
+
+    @property
+    def chunk_count(self) -> int:
+        return len(self.loaded.chunks)
+
+    def search(self, query: str, k: int = 5) -> list[Hit]:
+        with self._lock:
+            return search_vectors(self.loaded, self.embedder.encode([query])[0], k)
+
+
+def open_searcher(
     name: str,
-    query: str,
-    k: int = 5,
     repos_dir: Path = REPOS_DIR,
     index_base: Path = INDEX_DIR,
     embedder: Embedder | None = None,
-) -> list[Hit]:
+) -> Searcher:
+    """Load and check one repository's index and embedding model."""
     config = load_config(name, repos_dir)
     if config.embedding is None:
         raise SearchError(f"repos/{name}/config.json has no 'embedding' section.")
@@ -53,7 +77,19 @@ def search_repo(
             embedder = SentenceTransformerEmbedder(config.embedding)
         except ModelNotDownloaded as exc:
             raise SearchError(str(exc)) from exc
-    return search_vectors(loaded, embedder.encode([query])[0], k)
+    return Searcher(loaded, embedder)
+
+
+def search_repo(
+    name: str,
+    query: str,
+    k: int = 5,
+    repos_dir: Path = REPOS_DIR,
+    index_base: Path = INDEX_DIR,
+    embedder: Embedder | None = None,
+) -> list[Hit]:
+    """One search; loads the index and model each time (fine for the CLI)."""
+    return open_searcher(name, repos_dir, index_base, embedder).search(query, k)
 
 
 def format_hits(hits: list[Hit]) -> str:

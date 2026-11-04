@@ -7,6 +7,7 @@ surviving finding says "No confident finding", never "No problems found".
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from backend.checking.schemas import CheckResult
 
@@ -78,6 +79,10 @@ def message(result: CheckResult) -> str:
     return f"{count} finding{'s' if count > 1 else ''}."
 
 
+def as_dict(result: CheckResult) -> dict[str, Any]:
+    """The JSON shape shared by `--json` and the API."""
+    return {"header": header(result), "message": message(result), **result.model_dump(mode="json")}
+
+
 def format_json(result: CheckResult) -> str:
-    data = {"header": header(result), "message": message(result), **result.model_dump(mode="json")}
-    return json.dumps(data, indent=2, ensure_ascii=False)
+    return json.dumps(as_dict(result), indent=2, ensure_ascii=False)

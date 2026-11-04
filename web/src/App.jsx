@@ -1,5 +1,6 @@
 // Layout: a sidebar that is always visible, the current screen, and the toast.
 import { Navigate, NavLink, Route, Routes } from 'react-router';
+import BackendStatus from './components/BackendStatus.jsx';
 import Toast from './components/Toast.jsx';
 import Evaluation from './pages/Evaluation.jsx';
 import History from './pages/History.jsx';
@@ -38,7 +39,7 @@ export default function App() {
             ))}
           </ul>
         </nav>
-        <p className="sidebar__footer">Prototype · mock data</p>
+        <BackendStatus />
       </aside>
 
       <main className="main">

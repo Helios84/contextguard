@@ -1,12 +1,15 @@
 // Results of the current check. States: findings, none (no confident finding),
 // analyzing, error, plus an invitation when no check has been run yet.
+// A real check from the backend is shown by LiveResults instead.
 import { Link, useNavigate } from 'react-router';
+import Badge from '../components/Badge.jsx';
 import CodePanel from '../components/CodePanel.jsx';
 import DemoControls from '../components/DemoControls.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import FindingCard from '../components/FindingCard.jsx';
 import { DIFF_FILE, FINDINGS, INPUT_TYPE_LABELS, REPOSITORIES } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
+import LiveResults from './LiveResults.jsx';
 import { formatTime, pluralize } from '../utils/format.js';
 
 const VIEWS = [
@@ -18,9 +21,11 @@ const VIEWS = [
 
 export default function Results() {
   const navigate = useNavigate();
-  const { currentCheck: check, resultsView, showResultsView, enabledRules, decisions, decide, notify } =
+  const { currentCheck: check, resultsView, showResultsView, enabledRules, decisions, decide, notify, isLive } =
     useAppState();
   const ruleCount = enabledRules.length;
+
+  if (check?.live) return <LiveResults check={check} />;
 
   if (!check) {
     return (
@@ -73,6 +78,11 @@ export default function Results() {
         <p className="page__meta">
           {INPUT_TYPE_LABELS[check.inputType]} · {REPOSITORIES[0].label} · {formatTime(check.ranAt)}
         </p>
+        {isLive && (
+          <p className="demo-label">
+            <Badge tone="warning">Demo data</Badge> These results are mock data, not a real check.
+          </p>
+        )}
       </header>
 
       {view === 'analyzing' && (

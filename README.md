@@ -132,7 +132,7 @@ npm test         # runs the interface tests
 npm run build    # production build into web/dist/
 ```
 
-The prototype has no backend, makes no network calls, and needs no API key. All results come from mock data in `web/src/data/mockData.js`. Small controls labelled "Demo controls" exist only for presenting states and are not part of the product.
+By default (and always on the Vercel site) the prototype has no backend, makes no network calls, and needs no API key. All results come from mock data in `web/src/data/mockData.js`. Small controls labelled "Demo controls" exist only for presenting states and are not part of the product. To run real checks on your own computer, see "Works now: a real check from the snippet tab" below.
 
 **Works now: the code index (Python backend)**
 
@@ -159,6 +159,38 @@ python -m pytest backend                            # backend tests (no model or
 ```
 
 Only the download step uses the network. Building and searching run offline on the CPU. Everything in `data/` is gitignored.
+
+**Works now: a real check from the snippet tab (local only)**
+
+The Paste snippet tab can run a real check: your snippet goes to the local backend, which finds similar Polar code in the index, checks the snippet against the 5 rules with one call to the Anthropic API, and keeps only findings that cite a real rule and real Polar lines. The Paste diff and Pick pull request tabs still show mock data, labelled "Demo data".
+
+You need the setup and the built index from the section above, and your key in `.env`. Then, once, create the file `web/.env.development.local` with this one line (it holds no secret, only the mode, and is gitignored):
+
+```
+VITE_BACKEND_MODE=live
+```
+
+Start two terminals, both from the project folder:
+
+```
+# Terminal 1: the backend (listens on 127.0.0.1:8000 only)
+.venv\Scripts\Activate.ps1           # macOS / Linux: source .venv/bin/activate
+python -m backend.api
+
+# Terminal 2: the web app
+cd web
+npm run dev
+```
+
+Wait until terminal 1 prints `Serving on http://127.0.0.1:8000`, then open http://localhost:5173. The sidebar says "Backend connected". Paste a snippet (or click Load sample) and click Run check. Each check costs about 2 cents of API credit. Accept and Dismiss are saved to `data/logs/decisions.jsonl`; every check adds one line of hashes and ids (never your code) to `data/logs/checks.jsonl`. History (the last 30 real checks, with their snippets, findings and decisions) is also kept in your browser's local storage, so a page reload does not lose it. "Clear history" removes that browser copy only; the backend's decision log is never changed. If the browser blocks storage, History works for the open page only.
+
+Without `web/.env.development.local`, `npm run dev` stays in mock mode. `npm run build` (and the Vercel site) is always mock mode: the built site never calls the backend. The API key stays in the backend; it is never sent to the browser.
+
+The same check from the command line, without the web app:
+
+```
+python -m backend.check eval/snippets/r1_violation.py --repo polar          # add --json for JSON
+```
 
 **Planned, not available yet**
 

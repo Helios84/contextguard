@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,30 +38,53 @@ CHECK_LOG = DATA_DIR / "logs" / "checks.jsonl"
 HeadReader = Callable[[Path], str | None]
 
 
+# Control characters that never appear in source text (tab, newline, carriage
+# return and form feed are allowed).
+_CONTROL = re.compile(r"[\x01-\x08\x0b\x0e-\x1f\x7f]")
+
+
 class CheckError(RuntimeError):
-    """A check that could not run; the message is one safe line."""
+    """A check that could not run; the message is one safe line.
+
+    `reason` names the kind of failure: "input" for a bad snippet, "too_large"
+    for a snippet or prompt over a limit, "unavailable" when the clone or index
+    is not ready, or the reason of a failed model call (see model.py).
+    """
+
+    def __init__(self, message: str, reason: str = "unavailable") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def prepare_snippet(data: bytes | str) -> list[str]:
     """Snippet lines, or CheckError if it is empty, not UTF-8 text, or too large."""
-    raw = data.encode("utf-8") if isinstance(data, str) else data
+    try:
+        raw = data.encode("utf-8") if isinstance(data, str) else data
+    except UnicodeEncodeError:  # e.g. a lone surrogate from a JSON "\ud800" escape
+        raise CheckError("The snippet is not valid UTF-8 text.", "input") from None
     if len(raw) > MAX_SNIPPET_BYTES:
         raise CheckError(
-            f"The snippet is {len(raw):,} bytes; the limit is {MAX_SNIPPET_BYTES:,} bytes."
+            f"The snippet is {len(raw):,} bytes; the limit is {MAX_SNIPPET_BYTES:,} bytes.",
+            "too_large",
         )
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise CheckError(f"The snippet is not valid UTF-8 text (byte {exc.start}).") from None
+        raise CheckError(
+            f"The snippet is not valid UTF-8 text (byte {exc.start}).", "input"
+        ) from None
     if "\x00" in text:
-        raise CheckError("The snippet is not text (it contains NUL bytes).")
+        raise CheckError("The snippet is not text (it contains NUL bytes).", "input")
+    if _CONTROL.search(text):
+        raise CheckError("The snippet is not text (it contains control characters).", "input")
     text = text.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n")
     if not text.strip():
-        raise CheckError("The snippet is empty.")
+        raise CheckError("The snippet is empty.", "input")
     lines = text.split("\n")
     if len(lines) > MAX_SNIPPET_LINES:
         raise CheckError(
-            f"The snippet has {len(lines)} lines; the limit is {MAX_SNIPPET_LINES} lines."
+            f"The snippet has {len(lines)} lines; the limit is {MAX_SNIPPET_LINES} lines.",
+            "too_large",
         )
     return lines
 
@@ -84,10 +108,15 @@ def _log_entry(
     result: CheckResult | None,
     error: str | None,
     evidence: list[Any],
+    check_id: str | None = None,
 ) -> dict[str, Any]:
     """Hashes and ids only: never the snippet text, never the key."""
     entry: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    if check_id:
+        entry["check_id"] = check_id
+    entry |= {
         "repo": repo.config.name,
         "commit": repo.config.pinned_commit,
         "model": settings.model,
@@ -126,8 +155,13 @@ def run_check(
     retriever: Retriever | None,
     head_reader: HeadReader = read_git_head,
     log_path: Path | None = CHECK_LOG,
+    check_id: str | None = None,
 ) -> CheckResult:
-    """Check one snippet. retriever=None means retrieval is off."""
+    """Check one snippet. retriever=None means retrieval is off.
+
+    check_id, when given, goes into the log line so that later records (such
+    as a reviewer's decision on a finding) can refer to this check.
+    """
     # 1. Input.
     snippet_lines = prepare_snippet(snippet)
     retrieval = retriever is not None
@@ -152,19 +186,24 @@ def run_check(
     prompt = build_prompt(repo.config.label, rules, snippet_lines, evidence)
     size = len(prompt.system) + len(prompt.user)
     if size > MAX_PROMPT_CHARS:
-        raise CheckError(f"The prompt is {size:,} characters; the limit is {MAX_PROMPT_CHARS:,}.")
+        raise CheckError(
+            f"The prompt is {size:,} characters; the limit is {MAX_PROMPT_CHARS:,}.", "too_large"
+        )
+
+    def log(result: CheckResult | None, error: str | None) -> None:
+        if log_path is not None:
+            entry = _log_entry(
+                repo, settings, retrieval, snippet_lines, prompt, result, error, evidence, check_id
+            )
+            write_log(log_path, entry)
 
     # 5. Model call.
     try:
         answer = call_model(client, settings, prompt)
     except ModelCallError as exc:
         message = redact(str(exc), settings)
-        if log_path is not None:
-            write_log(
-                log_path,
-                _log_entry(repo, settings, retrieval, snippet_lines, prompt, None, message, evidence),
-            )
-        raise CheckError(message) from None
+        log(None, message)
+        raise CheckError(message, exc.reason) from None
 
     # 6. Validation.
     validated = validate_findings(answer.findings, rules, snippet_lines, evidence)
@@ -186,9 +225,5 @@ def run_check(
     )
 
     # 7. Log.
-    if log_path is not None:
-        write_log(
-            log_path,
-            _log_entry(repo, settings, retrieval, snippet_lines, prompt, result, None, evidence),
-        )
+    log(result, None)
     return result

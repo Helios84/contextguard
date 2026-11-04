@@ -26,10 +26,19 @@ MAX_TOKENS = 16000
 TIMEOUT_SECONDS = 120.0
 KEY_VAR = "ANTHROPIC_API_KEY"
 MODEL_VAR = "ANTHROPIC_MODEL"
+BAD_ANSWER = "bad_answer"  # reason for an answer that is incomplete or unreadable
 
 
 class ModelCallError(RuntimeError):
-    """A failed model call; the message is safe to show and never holds the key."""
+    """A failed model call; the message is safe to show and never holds the key.
+
+    `reason` names the kind of failure (for example "timeout" or "rate_limit"),
+    so a caller such as the API can choose a status code without parsing text.
+    """
+
+    def __init__(self, message: str, reason: str = "failed") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class Settings(BaseModel):
@@ -44,9 +53,13 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     key = env.get(KEY_VAR, "").strip()
     model = env.get(MODEL_VAR, "").strip()
     if not key:
-        raise ModelCallError(f"{KEY_VAR} is not set. Add it to .env (see .env.example).")
+        raise ModelCallError(
+            f"{KEY_VAR} is not set. Add it to .env (see .env.example).", "not_configured"
+        )
     if not model:
-        raise ModelCallError(f"{MODEL_VAR} is not set. Add it to .env (see .env.example).")
+        raise ModelCallError(
+            f"{MODEL_VAR} is not set. Add it to .env (see .env.example).", "not_configured"
+        )
     return Settings(api_key=SecretStr(key), model=model)
 
 
@@ -84,38 +97,42 @@ def redact(text: str, settings: Settings) -> str:
     return text.replace(key, "[redacted]") if key else text
 
 
-def _error_message(exc: Exception, settings: Settings) -> str:
+def _error_message(exc: Exception, settings: Settings) -> tuple[str, str]:
+    """(safe message, reason) for one failed call."""
     # Most specific first: APITimeoutError is a subclass of APIConnectionError.
     match exc:
         case anthropic.NotFoundError():
-            return f"{MODEL_VAR} '{settings.model}' was not found; check the model list."
+            message = f"{MODEL_VAR} '{settings.model}' was not found; check the model list."
+            return message, "model_not_found"
         case anthropic.AuthenticationError():
-            return f"The Anthropic API rejected the key (401). Check {KEY_VAR}."
+            return f"The Anthropic API rejected the key (401). Check {KEY_VAR}.", "auth"
         case anthropic.PermissionDeniedError():
-            return "The API key is not allowed to make this request (403)."
+            return "The API key is not allowed to make this request (403).", "auth"
         case anthropic.RateLimitError():
-            return "Rate limit or quota reached (429). Wait and try again later."
+            return "Rate limit or quota reached (429). Wait and try again later.", "rate_limit"
         case anthropic.APITimeoutError():
-            return f"The model call timed out after {TIMEOUT_SECONDS:.0f} seconds."
+            return f"The model call timed out after {TIMEOUT_SECONDS:.0f} seconds.", "timeout"
         case anthropic.APIConnectionError():
-            return "Could not reach the Anthropic API (network error)."
+            return "Could not reach the Anthropic API (network error).", "network"
         case anthropic.BadRequestError():
-            return f"The Anthropic API rejected the request (400): {exc.message}"
+            return f"The Anthropic API rejected the request (400): {exc.message}", "rejected"
         case anthropic.APIStatusError():
-            return f"The Anthropic API returned an error (status {exc.status_code})."
+            return f"The Anthropic API returned an error (status {exc.status_code}).", "upstream"
         case _:
-            return f"The model call failed ({type(exc).__name__})."
+            return f"The model call failed ({type(exc).__name__}).", "failed"
 
 
 def parse_response(response: Any) -> tuple[list[dict[str, Any]], Usage]:
     """Accept only a complete answer made of text (and thinking) blocks holding the JSON."""
     stop = getattr(response, "stop_reason", None)
     if stop == "max_tokens":
-        raise ModelCallError("The model's answer was cut off (stop reason max_tokens).")
+        raise ModelCallError("The model's answer was cut off (stop reason max_tokens).", BAD_ANSWER)
     if stop == "refusal":
-        raise ModelCallError("The model declined to answer (stop reason refusal).")
+        raise ModelCallError("The model declined to answer (stop reason refusal).", BAD_ANSWER)
     if stop != "end_turn":
-        raise ModelCallError(f"The model's answer is incomplete (stop reason {stop}).")
+        raise ModelCallError(
+            f"The model's answer is incomplete (stop reason {stop}).", BAD_ANSWER
+        )
 
     texts = []
     for block in getattr(response, "content", None) or []:
@@ -123,16 +140,18 @@ def parse_response(response: Any) -> tuple[list[dict[str, Any]], Usage]:
         if kind == "text":
             texts.append(block.text)
         elif kind not in ("thinking", "redacted_thinking"):
-            raise ModelCallError(f"The model's answer contains an unexpected {kind} block.")
+            raise ModelCallError(
+                f"The model's answer contains an unexpected {kind} block.", BAD_ANSWER
+            )
     if not texts:
-        raise ModelCallError("The model's answer has no text.")
+        raise ModelCallError("The model's answer has no text.", BAD_ANSWER)
 
     try:
         data = json.loads("".join(texts))
     except json.JSONDecodeError as exc:
-        raise ModelCallError("The model's answer is not valid JSON.") from exc
+        raise ModelCallError("The model's answer is not valid JSON.", BAD_ANSWER) from exc
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
-        raise ModelCallError('The model\'s answer has no "findings" list.')
+        raise ModelCallError('The model\'s answer has no "findings" list.', BAD_ANSWER)
 
     u = getattr(response, "usage", None)
     usage = Usage(
@@ -153,10 +172,11 @@ def call_model(client: Client, settings: Settings, prompt: Prompt) -> ModelAnswe
             output_config={"format": {"type": "json_schema", "schema": output_schema()}},
         )
     except Exception as exc:  # every SDK and transport error becomes one safe line
-        raise ModelCallError(redact(_error_message(exc, settings), settings)) from None
+        message, reason = _error_message(exc, settings)
+        raise ModelCallError(redact(message, settings), reason) from None
     latency_ms = round((time.perf_counter() - started) * 1000)
     try:
         findings, usage = parse_response(response)
     except ValidationError as exc:  # defensive: usage fields of an odd type
-        raise ModelCallError("The model's answer could not be read.") from exc
+        raise ModelCallError("The model's answer could not be read.", BAD_ANSWER) from exc
     return ModelAnswer(findings, usage, latency_ms)

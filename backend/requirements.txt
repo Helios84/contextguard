@@ -5,3 +5,5 @@ sentence-transformers>=5.7,<6
 faiss-cpu>=1.15,<2
 numpy>=2.5,<3
 anthropic>=2.4,<3
+fastapi>=0.160,<1
+uvicorn>=0.50,<1

@@ -1,16 +1,18 @@
 // Quality metrics (filled later by the metrics harness) and a live summary
 // of the Accept / Dismiss decisions made in this session.
-import { EVALUATION_DATASETS, EVALUATION_METRICS, FINDINGS } from '../data/mockData.js';
+import { EVALUATION_DATASETS, EVALUATION_METRICS } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
 
-function sessionSummary(decisions) {
-  const made = Object.values(decisions).flatMap((perCheck) => Object.entries(perCheck));
+function sessionSummary(decisions, ruleIdOf) {
+  const made = Object.entries(decisions).flatMap(([checkId, perCheck]) =>
+    Object.entries(perCheck).map(([findingId, decision]) => [checkId, findingId, decision]),
+  );
   const byRule = {};
   let accepted = 0;
   let dismissed = 0;
-  for (const [findingId, decision] of made) {
+  for (const [checkId, findingId, decision] of made) {
     if (!decision) continue;
-    const ruleId = FINDINGS.find((f) => f.id === findingId).ruleId;
+    const ruleId = ruleIdOf(checkId, findingId) ?? '?';
     byRule[ruleId] ??= { accepted: 0, dismissed: 0 };
     byRule[ruleId][decision] += 1;
     if (decision === 'accepted') accepted += 1;
@@ -20,8 +22,8 @@ function sessionSummary(decisions) {
 }
 
 export default function Evaluation() {
-  const { decisions } = useAppState();
-  const { accepted, dismissed, byRule } = sessionSummary(decisions);
+  const { decisions, ruleIdOf } = useAppState();
+  const { accepted, dismissed, byRule } = sessionSummary(decisions, ruleIdOf);
   const total = accepted + dismissed;
   const dismissalRate = total === 0 ? '—' : `${Math.round((dismissed / total) * 100)}%`;
 

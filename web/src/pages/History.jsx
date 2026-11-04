@@ -18,7 +18,13 @@ function countDecisions(entry, decisions) {
 
 export default function History() {
   const navigate = useNavigate();
-  const { history, decisions, clearHistory, openCheck, notify } = useAppState();
+  const { history, decisions, clearHistory, openCheck, notify, isLive } = useAppState();
+
+  // In live mode, checks that did not go through the backend are mock data.
+  const inputLabel = (entry) =>
+    isLive && !entry.check?.live
+      ? `${INPUT_TYPE_LABELS[entry.inputType]} · Demo data`
+      : INPUT_TYPE_LABELS[entry.inputType];
 
   function view(entry) {
     if (entry.check) {
@@ -67,7 +73,7 @@ export default function History() {
                 return (
                   <tr key={entry.id} data-testid="history-row">
                     <td>{formatTime(entry.time)}</td>
-                    <td>{INPUT_TYPE_LABELS[entry.inputType]}</td>
+                    <td>{inputLabel(entry)}</td>
                     <td className="table__wrap"><code className="table__code">{entry.summary}</code></td>
                     <td className="num">{entry.findings === 0 ? 'No finding' : entry.findings}</td>
                     <td className="num" data-testid="accepted-count">{accepted}</td>

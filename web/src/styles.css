@@ -447,3 +447,60 @@ button { font: inherit; }
 }
 .toast__close:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* ---------- Live mode (real checks through the local backend) ---------- */
+
+.status { display: grid; gap: 4px; justify-items: start; }
+.status-dot::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+  border-radius: 50%; background: currentColor; vertical-align: 1px;
+}
+.status--ok { color: var(--green); font-weight: 600; }
+.status--down .status__title { color: var(--amber); font-weight: 600; }
+.status__hint { color: var(--text-muted); }
+.status__hint code { font-size: 12px; }
+.status .button--text { padding: 2px 0; font-size: 13px; }
+
+.tab__tag {
+  margin-left: 8px; padding: 1px 6px;
+  border-radius: 4px; border: 1px solid var(--amber-border);
+  background: var(--amber-soft); color: var(--amber);
+  font-size: 12px; font-weight: 600;
+}
+.demo-label { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 14px; }
+
+.input {
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.finding__confidence { font-size: 14px; color: var(--text-faint); }
+.finding__error { color: var(--red); font-size: 14px; }
+.finding .code-panel__body { font-size: 14px; }
+
+.dismiss-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; width: 100%; }
+.dismiss-form__field { flex: 1; min-width: 240px; }
+
+.evidence--live { gap: 8px; }
+.evidence__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.evidence__file { font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
+.evidence__meta { font-size: 13px; color: var(--text-muted); }
+
+.code-line--cited { background: var(--green-soft); border-left-color: var(--green); }
+
+.run-details {
+  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  padding-top: 12px; border-top: 1px solid var(--border);
+  font-size: 14px; color: var(--text-muted);
+}
+
+.rule--live { grid-template-columns: 48px 1fr; align-items: start; }
+.rule__body { display: grid; gap: 4px; }
+.rule__description { color: var(--text); }
+.rule__source, .rule__examples { font-size: 14px; color: var(--text-muted); }
+.rule__examples code { font-size: 13px; }

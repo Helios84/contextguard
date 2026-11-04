@@ -1,8 +1,12 @@
 // Start screen: choose the input, then run a check against the project rules.
+// In live mode the snippet tab runs a real check; the diff and pull request
+// tabs stay on mock data and say so.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { START_COMMAND } from '../api/backend.js';
 import Badge from '../components/Badge.jsx';
 import DemoControls from '../components/DemoControls.jsx';
+import { LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { PULL_REQUESTS, REPOSITORIES, SAMPLE_DIFF, SAMPLE_SNIPPET } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
 
@@ -12,19 +16,32 @@ const TABS = [
   { id: 'pr', label: 'Pick pull request' },
 ];
 
-const SAMPLES = { snippet: SAMPLE_SNIPPET, diff: SAMPLE_DIFF };
 const PR_LATER = 'Pull request selection arrives in a later phase. For this demo, paste the diff instead.';
+const DEMO_TABS_NOTE = 'Demo data: the diff and pull request tabs show mock results in this phase. Only Paste snippet runs a real check.';
+
+function LiveRepoBadge({ backend }) {
+  if (backend.status === 'connecting') return <Badge tone="neutral">Connecting to backend…</Badge>;
+  if (backend.status !== 'connected') return <Badge tone="warning">Backend not reachable</Badge>;
+  const count = backend.health.rules_checked;
+  return backend.health.index_ready ? (
+    <Badge tone="success">Repository indexed · {count} rules loaded</Badge>
+  ) : (
+    <Badge tone="warning">Repository not indexed · {count} rules loaded</Badge>
+  );
+}
 
 export default function NewCheck() {
   const navigate = useNavigate();
   const state = useAppState();
-  const { enabledRules, repoIndexed, inputMode, drafts, notify } = state;
+  const { enabledRules, repoIndexed, inputMode, drafts, notify, isLive, backend, liveRunning } = state;
   // message: { tone: 'warning' | 'info', text, action? }
   const [message, setMessage] = useState(null);
   const [selectedPr, setSelectedPr] = useState(null);
 
-  const ruleCount = enabledRules.length;
+  const liveSnippet = isLive && inputMode === 'snippet';
+  const ruleCount = liveSnippet ? (backend.health?.rules_checked ?? 0) : enabledRules.length;
   const code = drafts[inputMode] ?? '';
+  const samples = { snippet: isLive ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET, diff: SAMPLE_DIFF };
 
   function changeTab(id) {
     state.setInputMode(id);
@@ -42,7 +59,13 @@ export default function NewCheck() {
   }
 
   function runCheck() {
-    if (!repoIndexed) {
+    if (liveSnippet && backend.status !== 'connected') {
+      setMessage({
+        tone: 'warning',
+        text: `The backend is not reachable, so the check cannot run. Start it with: ${START_COMMAND}`,
+        action: 'retry',
+      });
+    } else if (!liveSnippet && !repoIndexed) {
       setMessage({
         tone: 'warning',
         text: 'This repository is not indexed yet. ContextGuard needs the index to find examples from the project’s own files, so the check cannot run until indexing finishes.',
@@ -50,7 +73,7 @@ export default function NewCheck() {
       });
     } else if (inputMode === 'pr') {
       setMessage({ tone: 'info', text: PR_LATER, action: 'diff' });
-    } else if (ruleCount === 0) {
+    } else if (!liveSnippet && ruleCount === 0) {
       setMessage({ tone: 'warning', text: 'All rules are turned off. Turn on at least one rule on the Rules screen.', action: 'rules' });
     } else if (!code.trim()) {
       const what = inputMode === 'diff' ? 'a unified diff' : 'a code snippet';
@@ -72,13 +95,29 @@ export default function NewCheck() {
         <div className="repo-row">
           <label className="field">
             <span className="field__label">Repository</span>
-            <select className="select">
-              {REPOSITORIES.map((repo) => (
-                <option key={repo.id} value={repo.id}>{repo.label}</option>
-              ))}
-            </select>
+            {isLive ? (
+              <select
+                className="select"
+                value={state.selectedRepo ?? ''}
+                onChange={(event) => state.selectRepo(event.target.value)}
+                disabled={backend.repos.length === 0}
+              >
+                {backend.repos.length === 0 && <option value="">No repository (backend not connected)</option>}
+                {backend.repos.map((repo) => (
+                  <option key={repo.name} value={repo.name}>{repo.label}</option>
+                ))}
+              </select>
+            ) : (
+              <select className="select">
+                {REPOSITORIES.map((repo) => (
+                  <option key={repo.id} value={repo.id}>{repo.label}</option>
+                ))}
+              </select>
+            )}
           </label>
-          {repoIndexed ? (
+          {liveSnippet ? (
+            <LiveRepoBadge backend={backend} />
+          ) : repoIndexed ? (
             <Badge tone="success">Repository indexed · {ruleCount} rules loaded</Badge>
           ) : (
             <Badge tone="warning">Repository not indexed · {ruleCount} rules loaded</Badge>
@@ -96,9 +135,14 @@ export default function NewCheck() {
               onClick={() => changeTab(tab.id)}
             >
               {tab.label}
+              {isLive && tab.id !== 'snippet' && <span className="tab__tag">Demo data</span>}
             </button>
           ))}
         </div>
+
+        {isLive && inputMode !== 'snippet' && (
+          <p className="notice notice--warning">{DEMO_TABS_NOTE}</p>
+        )}
 
         {inputMode === 'pr' ? (
           <ul className="pr-list" aria-label="Open pull requests">
@@ -121,7 +165,7 @@ export default function NewCheck() {
             <div className="editor__toolbar">
               <span>{inputMode === 'diff' ? 'Unified diff' : 'Python snippet'}</span>
               <span className="editor__actions">
-                <button type="button" className="button button--text" onClick={() => editDraft(SAMPLES[inputMode])}>
+                <button type="button" className="button button--text" onClick={() => editDraft(samples[inputMode])}>
                   Load sample
                 </button>
                 <button type="button" className="button button--text" onClick={() => editDraft('')}>
@@ -135,7 +179,7 @@ export default function NewCheck() {
               value={code}
               onChange={(event) => editDraft(event.target.value)}
               spellCheck={false}
-              rows={inputMode === 'diff' ? 13 : 8}
+              rows={inputMode === 'diff' ? 13 : liveSnippet ? 16 : 8}
               placeholder={inputMode === 'diff' ? 'Paste a unified diff here' : 'Paste a code snippet here'}
             />
           </div>
@@ -159,30 +203,48 @@ export default function NewCheck() {
                 Open Rules
               </button>
             )}
+            {message.action === 'retry' && (
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => {
+                  setMessage(null);
+                  state.connectBackend();
+                }}
+              >
+                Retry connection
+              </button>
+            )}
           </div>
         )}
 
         <div className="panel__footer">
-          <span className="hint">Checks {ruleCount} project rules. Other issues are not covered.</span>
-          <button type="button" className="button button--primary" onClick={runCheck}>
+          <span className="hint">
+            {liveSnippet
+              ? `Checks ${ruleCount} project rules. The snippet is sent to the Anthropic API for checking. Other issues are not covered.`
+              : `Checks ${ruleCount} project rules. Other issues are not covered.`}
+          </span>
+          <button type="button" className="button button--primary" onClick={runCheck} disabled={liveSnippet && liveRunning}>
             Run check
           </button>
         </div>
       </div>
 
-      <DemoControls>
-        <label className="demo-toggle">
-          <input
-            type="checkbox"
-            checked={!repoIndexed}
-            onChange={(event) => {
-              state.setRepoIndexed(!event.target.checked);
-              setMessage(null);
-            }}
-          />
-          Simulate: repository not indexed
-        </label>
-      </DemoControls>
+      {!isLive && (
+        <DemoControls>
+          <label className="demo-toggle">
+            <input
+              type="checkbox"
+              checked={!repoIndexed}
+              onChange={(event) => {
+                state.setRepoIndexed(!event.target.checked);
+                setMessage(null);
+              }}
+            />
+            Simulate: repository not indexed
+          </label>
+        </DemoControls>
+      )}
     </div>
   );
 }
