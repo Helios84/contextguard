@@ -1,5 +1,7 @@
 # ContextGuard AI
 
+[![tests](https://github.com/Helios84/contextguard-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/Helios84/contextguard-ai/actions/workflows/tests.yml)
+
 Checks a code snippet or a Git diff against the written conventions of one specific project, and shows code from that project as evidence for every finding.
 
 <!-- Screenshot placeholder. Save the R1 sample check in live mode as docs/screenshot.png, then replace this comment with:
