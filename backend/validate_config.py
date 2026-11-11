@@ -179,7 +179,7 @@ def validate_repository(
 
     # Clone and pinned commit.
     clone: Path | None = config.clone_path(environ)
-    source = f" (from {config.path_env})" if config.path_env and clone != Path(config.path) else ""
+    source = f" (from {config.path_env})" if config.path_override(environ) else ""
     if clone.is_dir():
         report.repo_checks.append(Check(True, f"clone path exists: {clone}{source}"))
         head = head_reader(clone)

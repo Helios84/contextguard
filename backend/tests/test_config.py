@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.config import (
+    PROJECT_ROOT,
     list_repositories,
     load_config,
     load_env,
@@ -122,6 +123,24 @@ def test_clone_path_env_override(repos_dir: Path, tmp_path: Path) -> None:
     other = tmp_path / "elsewhere"
     repo = load_repository("demo", repos_dir, environ={"DEMO_CLONE_PATH": str(other)})
     assert repo.clone_path == other
+
+
+def test_relative_default_path_is_read_from_project_root(
+    tmp_path: Path, clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repos = tmp_path / "repos"
+    write_repo(repos, "demo", clone, rules=[make_rule("R1")], path="../sibling-clone")
+    monkeypatch.chdir(tmp_path)  # the current directory must not matter
+    repo = load_repository("demo", repos, environ={})
+    assert repo.clone_path == (PROJECT_ROOT / "../sibling-clone").resolve()
+    assert repo.clone_path.is_absolute()
+
+
+def test_env_override_wins_over_relative_default(tmp_path: Path, clone: Path) -> None:
+    repos = tmp_path / "repos"
+    write_repo(repos, "demo", clone, rules=[make_rule("R1")], path="../sibling-clone")
+    repo = load_repository("demo", repos, environ={"DEMO_CLONE_PATH": str(clone)})
+    assert repo.clone_path == clone
 
 
 def test_blank_env_override_falls_back_to_default(repos_dir: Path, clone: Path) -> None:

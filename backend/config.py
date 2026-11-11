@@ -80,11 +80,23 @@ class RepoConfig(_Strict):
         default=None, description="Required to build or search the code index."
     )
 
-    def clone_path(self, environ: Mapping[str, str] | None = None) -> Path:
-        """Path to the clone, taking the override variable into account."""
+    def path_override(self, environ: Mapping[str, str] | None = None) -> str:
+        """The clone path set in the override variable, or "" when unset or blank."""
         env = os.environ if environ is None else environ
-        override = env.get(self.path_env, "").strip() if self.path_env else ""
-        return Path(override or self.path).expanduser()
+        return env.get(self.path_env, "").strip() if self.path_env else ""
+
+    def clone_path(self, environ: Mapping[str, str] | None = None) -> Path:
+        """Path to the clone, taking the override variable into account.
+
+        A relative default `path` is read from the project root, so it points
+        to the same folder whatever the current directory is. An override from
+        the environment is used as given.
+        """
+        override = self.path_override(environ)
+        if override:
+            return Path(override).expanduser()
+        path = Path(self.path).expanduser()
+        return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
 
 class RuleExample(_Strict):

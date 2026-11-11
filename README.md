@@ -2,7 +2,7 @@ ContextGuard AI
 
 Checks whether a proposed code change follows the explicit conventions of a specific project, and shows the evidence for every finding.
 
-Project — Hyelampa Kolo, Victor Lavrentyev, Vivek Srinivasan.
+Project by Victor Lavrentyev (Helios84), Hyelampa Kolo, Vivek Srinivasan.
 
 What this is
 
@@ -184,7 +184,7 @@ cd web
 npm run dev
 ```
 
-Wait until terminal 1 prints `Serving on http://127.0.0.1:8000`, then open http://localhost:5173. The sidebar says "Backend connected". Paste a snippet (or click Load sample), or a diff on the Paste diff tab (or click Load sample diff), and click Run check. Each check costs about 2 cents of API credit. Accept and Dismiss are saved to `data/logs/decisions.jsonl`; every check adds one line of hashes and ids (never your code) to `data/logs/checks.jsonl`. History (the last 30 real checks, with their snippets, findings and decisions) is also kept in your browser's local storage, so a page reload does not lose it. "Clear history" removes that browser copy only; the backend's decision log is never changed. If the browser blocks storage, History works for the open page only.
+Wait until terminal 1 prints `Serving on http://127.0.0.1:8000`, then open http://localhost:5173. The sidebar says "Backend connected". Paste a snippet (or click Load sample), or a diff on the Paste diff tab (or click Load sample diff), and click Run check. Each check makes one paid call to the Anthropic API. Accept and Dismiss are saved to `data/logs/decisions.jsonl`; every check adds one line of hashes and ids (never your code) to `data/logs/checks.jsonl`. History (the last 30 real checks, with their snippets, findings and decisions) is also kept in your browser's local storage, so a page reload does not lose it. "Clear history" removes that browser copy only; the backend's decision log is never changed. If the browser blocks storage, History works for the open page only.
 
 Without `web/.env.development.local`, `npm run dev` stays in mock mode. `npm run build` (and the Vercel site) is always mock mode: the built site never calls the backend. The API key stays in the backend; it is never sent to the browser.
 
@@ -209,9 +209,9 @@ Every logged response records the model name and pinned version
 Evaluation results are never overwritten or edited after the fact
 Ownership
 Area	Owner
-Indexing, retrieval, diff parsing, packaging	Hyelampa Kolo
-Evaluation datasets, metrics harness, retrieval fine-tuning, responsible AI	Victor Lavrentyev
-Prompting, structured output, validation, interface	Vivek Srinivasan
+Indexing, retrieval, validation, evaluation, backend API and web app	Victor Lavrentyev (Helios84)
+Visual design of the web interface	Hyelampa Kolo
+Team member	Vivek Srinivasan
 Status
 
 The clickable UI prototype is in web/. It uses mock data only and has no AI or backend yet. Target repository and rule list are in progress.

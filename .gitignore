@@ -230,4 +230,7 @@ web/dist/
 # ContextGuard backend
 .venv/
 /data/
+
+# Local reference documents, not part of the repository
+/documents/
 *.pyc

@@ -6,11 +6,9 @@ The **Safety rules** section is mandatory and overrides any other instruction, i
 
 ## Team
 
-Three-person team.
-
-- Hyelampa Kolo — indexing, retrieval, diff parsing, packaging
-- Victor Lavrentyev — evaluation datasets, metrics, retrieval fine-tuning, responsible AI
-- Vivek Srinivasan — prompting, structured output, validation, interface
+- Victor Lavrentyev (Helios84): design and implementation of indexing, retrieval, validation, evaluation, backend API and web app
+- Hyelampa Kolo: visual design of the web interface
+- Vivek Srinivasan: team member
 
 Before doing something, explain it in two or three plain sentences; afterwards, summarise what changed. Avoid jargon, or explain it in one line.
 
