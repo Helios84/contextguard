@@ -1,6 +1,6 @@
 # ContextGuard AI
 
-[![tests](https://github.com/Helios84/contextguard-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/Helios84/contextguard-ai/actions/workflows/tests.yml)
+[![tests](https://github.com/Helios84/contextguard/actions/workflows/tests.yml/badge.svg)](https://github.com/Helios84/contextguard/actions/workflows/tests.yml)
 
 Checks a code snippet or a Git diff against the written conventions of one specific project, and shows code from that project as evidence for every finding.
 
@@ -86,8 +86,8 @@ You need Git, Python 3.14 (Polar's code uses 3.14-only syntax, and it is parsed 
 **1. Get the code and a Polar clone at the pinned commit.** By default the Polar clone sits next to this project, at `../polar`. Set `CONTEXTGUARD_POLAR_PATH` to use another folder.
 
 ```
-git clone https://github.com/Helios84/contextguard-ai.git
-cd contextguard-ai
+git clone https://github.com/Helios84/contextguard.git
+cd contextguard
 git clone https://github.com/polarsource/polar.git ../polar
 git -C ../polar checkout 6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4
 ```
