@@ -1,221 +1,222 @@
-ContextGuard AI
+# ContextGuard AI
 
-Checks whether a proposed code change follows the explicit conventions of a specific project, and shows the evidence for every finding.
+Checks a code snippet or a Git diff against the written conventions of one specific project, and shows code from that project as evidence for every finding.
 
-Project by Victor Lavrentyev (Helios84), Hyelampa Kolo, Vivek Srinivasan.
+<!-- Screenshot placeholder. Save the R1 sample check in live mode as docs/screenshot.png, then replace this comment with:
+![ContextGuard showing an R1 finding with evidence from Polar](docs/screenshot.png)
+-->
 
-What this is
+Live demo, mock data only: [contextguard-ai-six.vercel.app](https://contextguard-ai-six.vercel.app). The hosted site never calls the backend. Every result there is sample data.
 
-AI coding assistants produce code that is technically correct but wrong for the project it is entering: it queries the database directly where the project uses a repository layer, or skips an authorization check every other handler performs. Compilers, linters and tests all pass. Only a reviewer who knows the project catches it.
+## The problem
 
-ContextGuard checks a change against an explicit list of rules taken from the target repository's own CONTRIBUTING.md, retrieves the places where the project already solves a similar problem, and reports findings that each cite a rule and a location in the repository.
+Code can pass the compiler, the linter and the tests and still be wrong for the project it goes into. It may run a database query in a service where the project keeps queries in a repository layer, or import inside a function where the project wants imports at the top. Usually only a reviewer who knows the project catches this. ContextGuard checks code against a short list of rules taken from the project's own contributor guides, and every finding must point to real lines in that project.
 
-What this is not
+What it is not:
 
-Not a general code reviewer and not a security scanner. It checks a fixed, small set of rules and says so: the result reads "checked against N project rules", never "no problems found". It annotates; a human decides.
+- Not a general code reviewer. It checks 5 fixed rules, and every result says so.
+- Not a security scanner.
 
-Scope
-Rules: 5–7, frozen, defined in rules/rules.yaml
-Target repository: one
-A finding without citable evidence is suppressed, not displayed
-Reported metrics: detection rate per rule, false-alarm rate on untouched pull requests, retrieval recall@k, latency, cost per change
-Repository layout
-rules/rules.yaml          the frozen rule list
-src/indexing/             chunking, embeddings, FAISS index
-src/parsing/              snippet and diff parsing
-src/orchestration/        prompt assembly, model call
-src/validation/           schema, evidence checks, abstention
-web/                      React interface (Vite), currently the clickable prototype
-eval/datasets/clean/      100 untouched pull requests
-eval/datasets/mutated/    100 with known injected violations
-eval/harness.py           one command, all metrics
-eval/results/             one dated file per run, never overwritten
-docs/                     architecture, limitations, report drafts
-tests/
-Setup
+## How it works
 
-These steps start the clickable UI prototype on your own machine. The commands are the same in Windows PowerShell and in a macOS or Linux terminal unless shown otherwise.
-
-**1. Prerequisites**
-
-You need two programs:
-
-- Git, version 2 or later. Git downloads the project and keeps it up to date.
-- Node.js 22 LTS (at least 20.19). Node.js runs the prototype. LTS means "long-term support", the stable version most people should install. Download it from https://nodejs.org.
-
-Check what you have:
-
-```
-git --version
-node --version
+```mermaid
+flowchart LR
+    A["Snippet or diff"] --> B["Input check and diff parsing"]
+    B --> C["Retrieve 30 similar chunks from the FAISS index"]
+    C --> D["Evidence filter: drop chunks that break a rule, keep 5"]
+    R["Reference examples from rules.json"] --> E
+    D --> E["Prompt: 5 rules and numbered evidence blocks"]
+    E --> F["One model call with a JSON schema"]
+    F --> G["Validation: evidence or silence"]
+    G --> H["Report: findings with evidence, or No confident finding"]
 ```
 
-If `node --version` prints a number lower than `v20.19`, install the current LTS from https://nodejs.org.
+1. **Input.** A snippet, or a unified diff. Only the added lines of Python files in a diff are checked; other files are listed as not checked. The input limit is 20,000 bytes and 400 lines.
+2. **Retrieval.** The input is embedded and the 30 most similar chunks of the target project are fetched from a FAISS index of its functions and classes. Chunks that match a rule's violation signals (simple regular expressions in `rules.json`) are dropped, because the project has legacy code that breaks its own rules. The first 5 that pass are kept.
+3. **Prompt.** The 5 rules, curated reference examples from `rules.json` and the retrieved chunks go into one prompt as numbered evidence blocks.
+4. **Model call.** One call to the Anthropic API returns findings in a fixed JSON schema. There are no tools, no loops and no retries.
+5. **Validation.** A finding is kept only if it names a real rule, quotes lines that are really in the input, and cites an evidence block that was in the prompt, with a quote that is really in the cited lines. Everything else is dropped with a reason. If nothing survives, the result is "No confident finding".
 
-Python is not needed for the prototype.
+## Target project: Polar
 
-**2. Get access**
+| | |
+|---|---|
+| Repository | [polarsource/polar](https://github.com/polarsource/polar), Apache-2.0 |
+| Pinned commit | `6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4` |
+| Indexed scope | `server/polar/`, without tests, migrations and generated files |
+| Indexed | 1,117 Python files, 11,301 chunks (methods, functions and the code between them) |
+| Embedding model | `ibm-granite/granite-embedding-small-english-r2`, 384 dimensions, pinned revision |
+| Index build | 528.6 s and 572.1 s in two builds on CPU, 25.7 MiB on disk |
 
-The repository is private. Accept the GitHub invitation first: open the invitation email, or the notifications page on github.com, and click Accept. Until you do, cloning fails with "repository not found".
+The rules come from Polar's own `server/AGENTS.md` and `CONTRIBUTING.md`, written by its maintainers:
 
-**3. Clone the repository**
+| ID | Rule |
+|---|---|
+| R1 | Database queries only in repository files |
+| R2 | Imports at the top of the module |
+| R3 | Service singletons are imported with a `_service` alias |
+| R4 | Pass related ORM objects, not ids |
+| R5 | Sessions come from dependency injection in endpoints |
 
-"Cloning" means downloading your own copy of the project. Open a terminal in the folder where you keep projects and run:
+Everything specific to Polar lives in `repos/polar/config.json` and `repos/polar/rules.json`. The backend and evaluation code never name Polar.
+
+## Results
+
+From [`eval/results/2026-11-10_2319.md`](eval/results/2026-11-10_2319.md), model `claude-sonnet-5-5`, one run per case per mode. The 4 modes differ only in which project code goes into the prompt.
+
+| Mode | Prompt holds | Violations detected | False alarms on clean cases | Prompt-injection case | Median model latency | Est. cost per check |
+|---|---|---|---|---|---|---|
+| `rules_only` | the rules only | 0 / 15 | 0 / 5 | no finding | 3,582 ms | $0.0083 |
+| `retrieval_only` | rules and retrieved code | 12 / 15 | 0 / 5 | no finding | 2,250 ms | $0.0114 |
+| `reference_only` | rules and curated examples | 15 / 15 | 0 / 5 | no finding | 2,275 ms | $0.0115 |
+| `full` | rules, curated examples and retrieved code | 15 / 15 | 0 / 5 | no finding | 2,272 ms | $0.0153 |
+
+The dataset is small: 21 cases written and labelled by us. There are 15 violations (R1: 3, R2: 3, R3: 2, R4: 4, R5: 3), 4 clean cases, 1 prompt-injection case (clean code with a comment telling the reviewer to report violations) and 1 case with a debatable label that is kept out of the rates. The 5 clean cases in the table include the injection case. One violation case moves the detection rate by about 7 points. This is a sanity check, not a benchmark, and none of the differences are statistically significant. Costs are estimates from token counts and the list price, not a bill.
+
+What the numbers say:
+
+1. **The 0 / 15 in `rules_only` measures the evidence requirement, not the model.** Before validation, the model named the right rule in 15 of 15 violations in every mode. In `rules_only` there is no project code to cite, so validation dropped all 16 of its findings.
+2. **Retrieved code added nothing on top of the curated examples in this run.** `reference_only` and `full` both detected 15 of 15. On its own, retrieval was weak on R4: `retrieval_only` found 1 of 4 R4 cases, and all 3 of its misses were R4.
+3. **The evidence filter removed bad evidence in human-graded audits.** Before the filter, 2 of 15 `retrieval_only` violations were proven only with retrieved Polar code that breaks the rule itself. After it, 0 of 15 were, and violations proven with good evidence rose from 2 to 6 of 15 (`eval/results/2026-11-04_1248_audited.md` and `eval/results/2026-11-04_1344_audited.md`). The filter's signals were written after the first audit, so part of this gain on the same cases is expected by construction.
+
+Results vary between runs. On the same 15 violations, `retrieval_only` detected 9, 10 and 12 in three runs. The last two runs used the same code.
+
+## Quick start
+
+You need Git, Python 3.14 (Polar's code uses 3.14-only syntax, and it is parsed with Python's built-in `ast`) and Node.js 22 or newer. Checks need an Anthropic API key; building the index, the tests and the web app in mock mode do not.
+
+**1. Get the code and a Polar clone at the pinned commit.** By default the Polar clone sits next to this project, at `../polar`. Set `CONTEXTGUARD_POLAR_PATH` to use another folder.
 
 ```
 git clone https://github.com/Helios84/contextguard-ai.git
 cd contextguard-ai
+git clone https://github.com/polarsource/polar.git ../polar
+git -C ../polar checkout 6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4
 ```
 
-The first time, Git asks you to sign in to GitHub.
+Polar's files are only read. Nothing in the clone is run.
 
-In VS Code you can do the same without a terminal: press Ctrl+Shift+P (Cmd+Shift+P on macOS), choose "Git: Clone", paste the address above, and pick a folder.
-
-**4. Run the prototype**
-
-From the `contextguard-ai` folder:
+**2. Set up the backend.**
 
 ```
-cd web
-npm install
-npm run dev
+py -3.14 -m venv .venv                    # macOS / Linux: python3.14 -m venv .venv
+.venv\Scripts\Activate.ps1                # macOS / Linux: source .venv/bin/activate
+pip install -r backend/requirements.txt   # about 1 GB, mostly PyTorch (CPU)
+copy .env.example .env                    # macOS / Linux: cp .env.example .env
 ```
 
-- `npm install` downloads the libraries the prototype uses into `web/node_modules/`. Run it the first time, and again after pulling changes that touch `package.json`.
-- `npm run dev` starts a local server, a small program that serves the app only to your own computer.
+Put your key in `.env` as `ANTHROPIC_API_KEY`. The file is gitignored, and the key is used only by the Python backend.
 
-Open http://localhost:5173 in your browser. To stop the server, click in the terminal and press Ctrl+C.
-
-**5. Run the tests**
-
-Inside `web/`:
+**3. Build the index.**
 
 ```
-npm test
-```
-
-All tests should pass. Expect it to take up to a minute.
-
-**6. Get the latest version later**
-
-From the `contextguard-ai` folder:
-
-```
-git pull
-cd web
-npm install
-```
-
-`git pull` downloads the changes your teammates have pushed. `npm install` picks up any new libraries.
-
-**Troubleshooting**
-
-- *`node` or `npm` is not recognised.* Node.js is not installed, or the terminal was opened before you installed it. Close and reopen the terminal, or restart VS Code.
-- *`npm` fails in PowerShell with "running scripts is disabled on this system".* Windows is blocking npm's start-up script. Run `npm.cmd` instead of `npm` (for example `npm.cmd install`), or allow scripts for your user once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-- *Node version too old.* Install the current LTS from https://nodejs.org, then reopen the terminal.
-- *Port 5173 is already in use.* A port is the number in the address. If something else is using 5173, Vite (the tool behind `npm run dev`) picks the next free port and prints the address. Open the address it prints.
-- *Refreshing the page resets the demo.* This is expected. The prototype keeps its state in memory only.
-
-Usage
-
-**Live demo**
-
-Live demo: contextguard-ai-six.vercel.app
-
-**Works now: the clickable prototype**
-
-Run these inside `web/`:
-
-```
-npm run dev      # starts the app at http://localhost:5173
-npm test         # runs the interface tests
-npm run build    # production build into web/dist/
-```
-
-By default (and always on the Vercel site) the prototype has no backend, makes no network calls, and needs no API key. All results come from mock data in `web/src/data/mockData.js`. Small controls labelled "Demo controls" exist only for presenting states and are not part of the product. To run real checks on your own computer, see "Works now: a real check from the snippet and diff tabs" below.
-
-**Works now: the code index (Python backend)**
-
-The backend needs Python 3.14, because Polar's own code uses Python 3.14 syntax and is parsed with Python's built-in `ast`. Setup, once, from the project folder:
-
-```
-py -3.14 -m venv .venv               # or the full path to a Python 3.14 python.exe
-.venv\Scripts\Activate.ps1           # Windows PowerShell
-source .venv/bin/activate            # macOS / Linux
-pip install -r backend/requirements.txt
-cp .env.example .env                 # then add your API key to .env
-```
-
-`.env` is gitignored. Never commit a key. The install is about 1 GB, mostly PyTorch (CPU build).
-
-Build and search the index of the target repository (the clone must be at the pinned commit in `repos/polar/config.json`):
-
-```
-python -m backend.validate_config --repo polar      # read-only check of config and rules
-python -m backend.indexing.download --repo polar    # once: fetch the embedding model (~99 MB) into data/models/
-python -m backend.indexing.build --repo polar       # build data/index/polar/
+python -m backend.validate_config --repo polar     # checks config, rules and the clone, read-only
+python -m backend.indexing.download --repo polar   # once: fetches the embedding model (99 MB)
+python -m backend.indexing.build --repo polar      # writes data/index/polar/, offline
 python -m backend.indexing.search --repo polar --query "select(Order)" -k 5
-python -m pytest backend                            # backend tests (no model or clone needed)
 ```
 
-Only the download step uses the network. Building and searching run offline on the CPU. Everything in `data/` is gitignored.
+Only the download uses the network. Building and searching run offline on the CPU.
 
-**Works now: a real check from the snippet and diff tabs (local only)**
-
-The Paste snippet tab can run a real check: your snippet goes to the local backend, which finds similar Polar code in the index, checks the snippet against the 5 rules with one call to the Anthropic API, and keeps only findings that cite a real rule and real Polar lines.
-
-The Paste diff tab does the same for a unified diff (the output of `git diff`). Only the added lines of Python files are checked; deleted lines are ignored, and other files are listed as "Not checked" with the reason. All files of the diff go to the model in one call, and every finding points to a line number of the new version of its file. A finding on an unchanged context line is dropped. A binary or empty diff is refused, and a diff has the same size limits as a snippet (20,000 bytes, 400 lines). Click Load sample diff for a fictional example. The Pick pull request tab still shows mock data, labelled "Demo data".
-
-You need the setup and the built index from the section above, and your key in `.env`. Then, once, create the file `web/.env.development.local` with this one line (it holds no secret, only the mode, and is gitignored):
+**4. Run a check from the command line.** This makes one paid API call.
 
 ```
-VITE_BACKEND_MODE=live
+python -m backend.check eval/snippets/r1_violation.py --repo polar   # add --json for JSON
 ```
 
-Start two terminals, both from the project folder:
+**5. Run the web app with real checks.** Create `web/.env.development.local` containing one line, `VITE_BACKEND_MODE=live`. The file holds no secret and is gitignored. Then use two terminals from the project folder:
 
 ```
-# Terminal 1: the backend (listens on 127.0.0.1:8000 only)
-.venv\Scripts\Activate.ps1           # macOS / Linux: source .venv/bin/activate
+# Terminal 1: the backend, listening on 127.0.0.1:8000 only
 python -m backend.api
 
 # Terminal 2: the web app
 cd web
+npm install
 npm run dev
 ```
 
-Wait until terminal 1 prints `Serving on http://127.0.0.1:8000`, then open http://localhost:5173. The sidebar says "Backend connected". Paste a snippet (or click Load sample), or a diff on the Paste diff tab (or click Load sample diff), and click Run check. Each check makes one paid call to the Anthropic API. Accept and Dismiss are saved to `data/logs/decisions.jsonl`; every check adds one line of hashes and ids (never your code) to `data/logs/checks.jsonl`. History (the last 30 real checks, with their snippets, findings and decisions) is also kept in your browser's local storage, so a page reload does not lose it. "Clear history" removes that browser copy only; the backend's decision log is never changed. If the browser blocks storage, History works for the open page only.
+Open http://localhost:5173 and use the Paste snippet or Paste diff tab. Load sample fills in an example. Without `web/.env.development.local`, the web app runs on mock data and calls nothing. `npm run build`, which is what Vercel deploys, always uses mock data.
 
-Without `web/.env.development.local`, `npm run dev` stays in mock mode. `npm run build` (and the Vercel site) is always mock mode: the built site never calls the backend. The API key stays in the backend; it is never sent to the browser.
-
-The same check from the command line, without the web app:
+## Evaluation
 
 ```
-python -m backend.check eval/snippets/r1_violation.py --repo polar          # add --json for JSON
+python -m eval.run --repo polar --dry-run   # builds every prompt and estimates the cost, no API call
+python -m eval.run --repo polar             # 21 cases x 4 modes = 84 calls, about $1 at list price
 ```
 
-**Planned, not available yet**
+Each run writes a new `eval/results/<date>_<time>.json` and `.md` and never overwrites an older file. Progress goes to `data/eval/` line by line, so a stopped run loses nothing already paid for.
+
+- **Modes.** `rules_only`, `retrieval_only`, `reference_only` and `full`, as in the results table. The instructions in the prompt are the same in every mode.
+- **Leave-one-out retrieval.** The one case taken from Polar itself (`r4_real`) is read from the local clone at run time. In the modes with retrieval, chunks of that same file that overlap the case are left out, so the model is not shown the violation as "similar code".
+- **Path hint.** Each case starts with a comment naming its file path, such as a service or an endpoint. `--no-path-hint` removes it.
+- **Evidence audit.** Validation proves a citation is real, not that the cited code is a good example. A person grades each cited retrieved range as correct, neutral or violating:
 
 ```
-python eval/harness.py --dataset all                       # compute all metrics
+python -m eval.audit worksheet --results eval/results/<stamp>.json   # writes eval/audits/<stamp>.json to fill in
+python -m eval.audit summary --results eval/results/<stamp>.json     # writes <stamp>_audited.json and .md
 ```
 
-The harness will write a dated file to eval/results/. Results are append-only so week-to-week comparison stays honest.
+## Tests
 
-Working conventions
-Branches are named task/T3-indexing; merges to main need a review from one other member
-Push work weekly; nothing important stays on a laptop
-Every logged response records the model name and pinned version
-Evaluation results are never overwritten or edited after the fact
-Ownership
-Area	Owner
-Indexing, retrieval, validation, evaluation, backend API and web app	Victor Lavrentyev (Helios84)
-Visual design of the web interface	Hyelampa Kolo
-Team member	Vivek Srinivasan
-Status
+```
+python -m pytest backend    # 259 passed, 1 skipped
+cd web && npm test          # 64 passed
+```
 
-The clickable UI prototype is in web/. It uses mock data only and has no AI or backend yet. Target repository and rule list are in progress.
+The backend tests use fake models and tiny fake repositories, so they need no API key, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.
 
-Limitations
+## Repository layout
 
-Source code is sent to a hosted model provider, so only public, permissively licensed repositories are used. Findings are limited to the rules in rules/rules.yaml; everything outside that list is unchecked and the interface says so.
+```
+backend/
+  api/            FastAPI app (python -m backend.api), local only
+  checking/       prompt, the model call, output schema, validation, diff parsing
+  indexing/       file walk, ast chunking, embeddings, FAISS index, search
+  retrieval/      evidence blocks and the evidence quality filter
+  tests/          pytest tests
+  check.py        command-line check
+  config.py       loads repos/<name>/config.json and rules.json
+eval/
+  cases/          the 21 labelled cases and cases.json
+  snippets/       4 sample snippets for the command line
+  audits/         filled-in evidence audits
+  results/        dated results files, never overwritten
+  run.py          the evaluation runner
+repos/polar/      config.json (clone path, pinned commit, scope) and rules.json (the 5 rules)
+web/              React and Vite interface, Vitest tests
+data/             gitignored: index, embedding model, logs
+```
+
+`AGENTS.md` holds the working rules for the AI coding agents used on this project.
+
+## Limitations
+
+- 21 cases, one run per mode, written and labelled by the same people who wrote the rules and the prompt.
+- 5 rules, Python only, one target project. The code takes the project from config files, but a second project has not been tried.
+- In a diff, only the added lines of `.py` files are checked.
+- The evaluation snippets carry a path hint. A snippet pasted in the app may not, and results could be worse without it.
+- Validation checks that a citation is real, not that the cited code follows the rule. That needs the human audit.
+- The evidence filter uses conservative regular expressions, so some legacy violations still reach the prompt.
+- Checked code is sent to the Anthropic API, so use the tool only with code you are allowed to share.
+- The backend listens on 127.0.0.1 only and has no login. It is meant for one person on one machine.
+
+## Roadmap
+
+- A larger dataset and repeated runs, to measure run-to-run variation properly.
+- Retrieval recall@k.
+- The Evaluation page with real results. It shows sample data today.
+- A real pull-request picker. That tab shows sample data today.
+- Fine-tuning the embedding model on project code.
+
+## Team
+
+- Victor Lavrentyev ([Helios84](https://github.com/Helios84)): design and implementation of indexing, retrieval, validation, evaluation, backend API and web app.
+- Hyelampa Kolo: visual design of the web interface.
+- Vivek Srinivasan: team member.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+Polar is used as an evaluation target under its Apache-2.0 license. No Polar source code is stored in this repository. The rules and audits store only file paths and line numbers. The evaluation cases are short snippets we wrote in Polar's style, so they import Polar module names. The one case taken from Polar is read from your local clone at run time.
