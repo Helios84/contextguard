@@ -4,10 +4,6 @@
 
 Checks a code snippet or a Git diff against the written conventions of one specific project, and shows code from that project as evidence for every finding.
 
-<!-- Screenshot placeholder. Save the R1 sample check in live mode as docs/screenshot.png, then replace this comment with:
-![ContextGuard showing an R1 finding with evidence from Polar](docs/screenshot.png)
--->
-
 Live demo, mock data only: [contextguard-ai-six.vercel.app](https://contextguard-ai-six.vercel.app). The hosted site never calls the backend. Every result there is sample data.
 
 ## The problem
