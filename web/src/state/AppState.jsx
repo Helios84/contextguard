@@ -1,23 +1,18 @@
 // Shared state for the whole app.
 //
-// Mock mode (the default, and the Vercel site): every check uses mock data,
-// and everything is kept in memory only, so a page refresh resets the demo.
-// Live mode (VITE_BACKEND_MODE=live): the snippet and diff tabs run a real
-// check through the backend; the pull request tab stays on mock data.
-// Live checks and their decisions are also saved in this browser (see
-// liveHistoryStore.js), so History survives a reload.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+// Both modes run the same flow and show the same Results screen; only the
+// answering side differs:
+// - Live mode (VITE_BACKEND_MODE=live): every check (snippet, diff or pull
+//   request) goes to the local backend. Live checks and their decisions are
+//   also saved in this browser (see liveHistoryStore.js), so History survives
+//   a reload.
+// - Mock mode (the default, and the Vercel site): demoBackend.js replays the
+//   real saved results of a few samples and sends nothing. History starts
+//   with those saved checks; everything is kept in memory only.
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { backend, IS_LIVE } from '../api/backend.js';
+import { DEMO_HEALTH, DEMO_REPOS, DEMO_RULES, demoBackend, demoHistory, demoSamples } from '../api/demoBackend.js';
 import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
-import {
-  ANALYZE_DELAY_MS,
-  FINDINGS,
-  MOCK_DURATION_SECONDS,
-  MOCK_HISTORY,
-  RULES,
-  SAMPLE_DIFF,
-  SAMPLE_SNIPPET,
-} from '../data/mockData.js';
 import {
   clearLiveHistory,
   highestCheckNumber,
@@ -27,54 +22,61 @@ import {
 
 const AppStateContext = createContext(null);
 
-function loadMockHistory() {
-  return MOCK_HISTORY.map((entry) => ({
-    ...entry,
-    time: new Date(Date.now() - entry.minutesAgo * 60_000),
-  }));
-}
+// The one place that decides who answers: the backend, or the saved demo results.
+const api = IS_LIVE ? backend : demoBackend;
 
 // History and decisions at startup. Live mode starts from the checks saved in
-// this browser (none the first time), so only real checks appear in it.
+// this browser (none the first time); mock mode from the saved demo checks.
 function loadStartingHistory() {
-  return IS_LIVE ? loadLiveHistory() : { history: loadMockHistory(), decisions: {} };
+  return IS_LIVE ? loadLiveHistory() : { history: demoHistory(), decisions: {} };
 }
 
 function firstLine(text) {
   return text.trim().split('\n')[0];
 }
 
-// Backend connection in live mode. status: 'mock' | 'connecting' | 'connected' | 'unreachable'.
-const INITIAL_BACKEND = { status: IS_LIVE ? 'connecting' : 'mock', health: null, repos: [], rules: null, error: null };
+// status: 'mock' | 'connecting' | 'connected' | 'unreachable'. Mock mode starts
+// with the repository and rules of the saved run.
+const INITIAL_BACKEND = IS_LIVE
+  ? { status: 'connecting', health: null, repos: [], rules: null, error: null }
+  : { status: 'mock', health: DEMO_HEALTH, repos: DEMO_REPOS, rules: DEMO_RULES, error: null };
 
-export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }) {
+const FIRST_DRAFTS = IS_LIVE
+  ? { snippet: LIVE_SAMPLE_SNIPPET, diff: LIVE_SAMPLE_DIFF }
+  : { snippet: demoSamples('snippet')[0]?.code ?? '', diff: demoSamples('diff')[0]?.code ?? '' };
+
+// A pull request as a check keeps it: what the results header and History show.
+function prOf(pull) {
+  return {
+    number: pull.number,
+    title: pull.title,
+    html_url: pull.html_url,
+    author: pull.author ?? null,
+    github_repo: pull.github_repo ?? null,
+  };
+}
+
+export function AppStateProvider({ children }) {
   const [start] = useState(loadStartingHistory);
-  const [rules, setRules] = useState(() => RULES.map((rule) => ({ ...rule })));
-  const [repoIndexed, setRepoIndexed] = useState(true);
   const [inputMode, setInputMode] = useState('snippet');
-  const [drafts, setDrafts] = useState({
-    snippet: IS_LIVE ? LIVE_SAMPLE_SNIPPET : SAMPLE_SNIPPET,
-    diff: IS_LIVE ? LIVE_SAMPLE_DIFF : SAMPLE_DIFF,
-  });
+  const [drafts, setDrafts] = useState(FIRST_DRAFTS);
+  // The pull request picked on the pull request tab (its number), kept across pages.
+  const [pickedPr, setPickedPr] = useState(null);
   const [currentCheck, setCurrentCheck] = useState(null);
-  const [resultsView, setResultsView] = useState('findings');
   const [history, setHistory] = useState(start.history);
   // Decisions per check: { [checkId]: { [findingId]: 'accepted' | 'dismissed' } }
   // For a live check, findingId is the finding's index in the result.
   const [decisions, setDecisions] = useState(start.decisions);
   const [toast, setToast] = useState(null);
   const [backendState, setBackendState] = useState(INITIAL_BACKEND);
-  const [selectedRepo, setSelectedRepo] = useState(null);
+  const [selectedRepo, setSelectedRepo] = useState(IS_LIVE ? null : DEMO_HEALTH.repo);
   const [liveRunning, setLiveRunning] = useState(false);
-  const analyzeTimer = useRef(null);
   // Continue after the highest saved id, so a new check never reuses one.
   const checkCounter = useRef(highestCheckNumber(start.history));
-  // Finished live checks by id, for rule lookups (includes the restored ones).
+  // Finished checks by id, for rule lookups (includes the restored or saved ones).
   const [liveChecks] = useState(
     () => new Map(start.history.filter((entry) => entry.check?.live).map((entry) => [entry.id, entry.check])),
   );
-
-  useEffect(() => () => clearTimeout(analyzeTimer.current), []);
 
   // Live mode: keep the saved copy in step with History and the decisions.
   useEffect(() => {
@@ -108,54 +110,45 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
   const selectRepo = useCallback(async (name) => {
     setSelectedRepo(name);
     try {
-      const [health, ruleSet] = await Promise.all([backend.health(name), backend.rules(name)]);
+      const [health, ruleSet] = await Promise.all([api.health(name), api.rules(name)]);
       setBackendState((state) => ({ ...state, health, rules: ruleSet }));
     } catch (error) {
       setBackendState((state) => ({ ...state, status: 'unreachable', error: error.message }));
     }
   }, []);
 
-  const enabledRules = useMemo(() => rules.filter((rule) => rule.enabled), [rules]);
-
-  const toggleRule = useCallback((ruleId) => {
-    setRules((list) =>
-      list.map((rule) => (rule.id === ruleId ? { ...rule, enabled: !rule.enabled } : rule)),
-    );
-  }, []);
-
   const setDraft = useCallback((mode, text) => {
     setDrafts((current) => ({ ...current, [mode]: text }));
   }, []);
 
-  // Switch the Results screen to a state. Used by the "Preview state" demo control.
-  const showResultsView = useCallback((view) => {
-    clearTimeout(analyzeTimer.current);
-    setResultsView(view);
-  }, []);
-
-  // A real check through the backend: one request, one model call.
-  // inputType is 'snippet' or 'diff'.
-  const runLiveCheck = useCallback(
-    (inputType, code) => {
+  // One check: one request and, in live mode, one model call. inputType is
+  // 'snippet', 'diff' or 'pr' (then `pull` is the picked pull request).
+  const runCheck = useCallback(
+    ({ inputType, code = '', pull = null }) => {
       checkCounter.current += 1;
       const check = {
         id: `check-${checkCounter.current}`,
         live: true,
+        demo: !IS_LIVE,
         inputType,
         code: code.replace(/\r\n?/g, '\n'),
+        pr: pull ? prOf(pull) : null,
         repo: selectedRepo,
         ranAt: new Date(),
         status: 'running',
         result: null,
         error: null,
+        errorData: null,
       };
       setCurrentCheck(check);
       setLiveRunning(true);
       const replace = (next) => setCurrentCheck((current) => (current?.id === check.id ? next : current));
-      backend
-        .check({ repo: selectedRepo, [inputType]: code, retrieval: true })
+      const request = inputType === 'pr' ? { prNumber: pull.number } : { [inputType]: code };
+      api
+        .check({ repo: selectedRepo, ...request, retrieval: true })
         .then((result) => {
-          const done = { ...check, status: 'done', result };
+          const pr = result.pull_request ? prOf(result.pull_request) : check.pr;
+          const done = { ...check, pr, status: 'done', result };
           liveChecks.set(check.id, done);
           replace(done);
           // A fresh answer names the backend's current session; if the backend
@@ -167,71 +160,27 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
                 : state,
             );
           }
-          // A diff is summed up by the files it checked, not by its "diff --git" line.
+          // A diff is summed up by the files it checked, a pull request by its number
+          // and title, not by a "diff --git" line.
           const files = inputType === 'diff' ? (result.files ?? []).map((file) => file.path) : [];
+          const summary = pr ? `#${pr.number} ${pr.title}` : files.length ? files.join(', ') : firstLine(code);
           setHistory((list) => [
-            {
-              id: check.id,
-              time: check.ranAt,
-              inputType,
-              summary: files.length ? files.join(', ') : firstLine(code),
-              findings: result.findings.length,
-              check: done,
-            },
+            { id: check.id, time: check.ranAt, inputType, summary, findings: result.findings.length, check: done },
             ...list,
           ]);
         })
-        .catch((error) => replace({ ...check, status: 'error', error: error.message }))
+        .catch((error) =>
+          replace({ ...check, status: 'error', error: error.message, errorData: error.data ?? null }),
+        )
         .finally(() => setLiveRunning(false));
       return check;
     },
     [selectedRepo, liveChecks],
   );
 
-  // Runs a mock check. A diff without a hunk header is treated as unreadable.
-  const runCheck = useCallback(
-    ({ inputType, code }) => {
-      if (IS_LIVE && inputType !== 'pr') return runLiveCheck(inputType, code);
-      checkCounter.current += 1;
-      const readable = inputType !== 'diff' || /^@@ /m.test(code);
-      const enabledIds = new Set(enabledRules.map((rule) => rule.id));
-      const check = {
-        id: `check-${checkCounter.current}`,
-        inputType,
-        code,
-        readable,
-        ranAt: new Date(),
-        durationSeconds: MOCK_DURATION_SECONDS[inputType],
-        findingIds: readable ? FINDINGS.filter((f) => enabledIds.has(f.ruleId)).map((f) => f.id) : [],
-      };
-      setCurrentCheck(check);
-      clearTimeout(analyzeTimer.current);
-      setResultsView('analyzing');
-      analyzeTimer.current = setTimeout(
-        () => setResultsView(readable ? 'findings' : 'error'),
-        analyzeDelayMs,
-      );
-      if (readable) {
-        const entry = {
-          id: check.id,
-          time: check.ranAt,
-          inputType,
-          summary: firstLine(code),
-          findings: check.findingIds.length,
-          check,
-        };
-        setHistory((list) => [entry, ...list]);
-      }
-      return check;
-    },
-    [enabledRules, analyzeDelayMs, runLiveCheck],
-  );
-
-  // Re-open a check from this session (History → View).
+  // Re-open a check (History → View).
   const openCheck = useCallback((check) => {
-    clearTimeout(analyzeTimer.current);
     setCurrentCheck(check);
-    setResultsView('findings');
   }, []);
 
   // decision is 'accepted', 'dismissed', { decision, reason }, or null to undo.
@@ -241,28 +190,27 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
 
   // Live mode: save the decision in the backend's decision log first, then show it.
   // decision null is an undo; the log stays append-only, so it gets its own line.
+  // Mock mode keeps the decision in this browser's memory only.
   const decideLive = useCallback(
     async (check, findingIndex, decision, reason) => {
       const sent = decision === null ? 'undo' : decision === 'accepted' ? 'accept' : 'dismiss';
-      await backend.decide({ checkId: check.result.check_id, findingIndex, decision: sent, reason });
+      await api.decide({ checkId: check.result.check_id, findingIndex, decision: sent, reason });
       decide(check.id, String(findingIndex), decision === null ? null : { decision, reason: reason ?? null });
     },
     [decide],
   );
 
-  // Re-run: put an earlier check's code back into New check, on its tab.
+  // Re-run: put an earlier check's input back into New check, on its tab
+  // (the code, or the pull request it checked).
   const prepareRerun = useCallback((check) => {
     setInputMode(check.inputType);
-    setDrafts((current) => ({ ...current, [check.inputType]: check.code }));
+    if (check.inputType === 'pr') setPickedPr(check.pr?.number ?? null);
+    else setDrafts((current) => ({ ...current, [check.inputType]: check.code }));
   }, []);
 
   // The rule a decided finding belongs to, for the Evaluation summary.
   const ruleIdOf = useCallback(
-    (checkId, findingId) => {
-      const live = liveChecks.get(checkId);
-      if (live) return live.result.findings[Number(findingId)]?.rule_id;
-      return FINDINGS.find((f) => f.id === findingId)?.ruleId;
-    },
+    (checkId, findingId) => liveChecks.get(checkId)?.result?.findings[Number(findingId)]?.rule_id,
     [liveChecks],
   );
 
@@ -281,18 +229,13 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
   const closeToast = useCallback(() => setToast(null), []);
 
   const value = {
-    rules,
-    enabledRules,
-    toggleRule,
-    repoIndexed,
-    setRepoIndexed,
     inputMode,
     setInputMode,
     drafts,
     setDraft,
+    pickedPr,
+    setPickedPr,
     currentCheck,
-    resultsView,
-    showResultsView,
     runCheck,
     openCheck,
     history,
@@ -311,6 +254,8 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
     selectedRepo,
     selectRepo,
     liveRunning,
+    // The backend, or the saved demo answers in mock mode (pull request reads go through it).
+    api,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

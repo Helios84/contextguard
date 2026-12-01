@@ -2,9 +2,9 @@
 
 [![tests](https://github.com/Helios84/contextguard/actions/workflows/tests.yml/badge.svg)](https://github.com/Helios84/contextguard/actions/workflows/tests.yml)
 
-Checks a code snippet or a Git diff against the written conventions of one specific project, and shows code from that project as evidence for every finding.
+Checks a code snippet, a Git diff or a GitHub pull request against the written conventions of one specific project, and shows code from that project as evidence for every finding.
 
-Live demo, mock data only: [contextguard-ai-six.vercel.app](https://contextguard-ai-six.vercel.app). The hosted site never calls the backend. Every result there is sample data.
+Live demo, mock mode: [contextguard-ai-six.vercel.app](https://contextguard-ai-six.vercel.app). The hosted site never calls the backend or GitHub. It shows the real repository and rules, and for a few samples it replays the results the live system really gave in the evaluation run of 2026-11-30 (see [Mock mode](#mock-mode-the-hosted-demo)).
 
 ## The problem
 
@@ -29,7 +29,7 @@ flowchart LR
     G --> H["Report: findings with evidence, or No confident finding"]
 ```
 
-1. **Input.** A snippet, or a unified diff. Only the added lines of Python files in a diff are checked; other files are listed as not checked. The input limit is 20,000 bytes and 400 lines.
+1. **Input.** A snippet, a unified diff, or a pull request whose diff the backend reads from GitHub (see [Pull request checks](#pull-request-checks)). Only the added lines of Python files in a diff are checked; other files are listed as not checked. The input limit is 20,000 bytes and 400 lines.
 2. **Retrieval.** The input is embedded and the 30 most similar chunks of the target project are fetched from a FAISS index of its functions and classes. Chunks that match a rule's violation signals (simple regular expressions in `rules.json`) are dropped, because the project has legacy code that breaks its own rules. The first 5 that pass are kept.
 3. **Prompt.** The 5 rules, curated reference examples from `rules.json` and the retrieved chunks go into one prompt as numbered evidence blocks.
 4. **Model call.** One call to the Anthropic API returns findings in a fixed JSON schema. There are no tools, no loops and no retries.
@@ -137,7 +137,35 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and use the Paste snippet or Paste diff tab. Load sample fills in an example. Without `web/.env.development.local`, the web app runs on mock data and calls nothing. `npm run build`, which is what Vercel deploys, always uses mock data.
+Open http://localhost:5173 and use the Paste snippet, Paste diff or Pick pull request tab. Load sample fills in an example. Without `web/.env.development.local`, the web app runs in mock mode and calls nothing. `npm run build`, which is what Vercel deploys, always uses mock mode.
+
+## Pull request checks
+
+The Pick pull request tab lists the recent pull requests of the configured GitHub repository (open and recently closed, newest first, 20 at most), with a search by number or title. Picking one shows the files a check will cover and their size; Check then runs the same diff check as a pasted diff. Retrieval, the prompt and validation are unchanged.
+
+- **Read-only, through the backend.** The backend sends GET requests to the GitHub REST API: one for the list, and for a picked pull request one for its details and one for its diff (`Accept: application/vnd.github.diff`). The browser never calls GitHub. Answers are cached in memory for 3 minutes, there are no retries, and redirects are not followed. Only the repository named by `url` in `repos/<name>/config.json` can be read; any other `repo` is refused with 422.
+- **Scope.** Only Python files inside the indexed scope (`include` and `exclude` in `config.json`: `server/polar/`, without tests and migrations) are checked. Deleted, binary and other files are listed as not checked. If no in-scope Python file gains a line, the check stops with no model call. If the in-scope part is over 400 lines or 20,000 bytes, it stops with 413 and the sizes.
+- **Errors.** A missing pull request gives 404; a used-up rate limit 429 with the reset time; a GitHub timeout 504; an unreachable GitHub 502. GitHub's own error text is never shown.
+- **Rate limits and the optional token.** Without a token the backend uses GitHub's public limit of 60 requests per hour (per IP address), and the list shows file and line counts only after you pick a pull request. With a token the limit is 5,000 requests per hour and the list shows the counts at once (one extra request per pull request, cached). To add one, create a fine-grained personal access token on GitHub (Settings → Developer settings → Personal access tokens → Fine-grained tokens) with **Repository access: Public repositories (read-only)** and no other permissions, then add it to the root `.env` as `GITHUB_TOKEN=...`. The token is used only by the backend, like the Anthropic key: never logged, never sent to the browser, never committed.
+- **The base is not the pinned commit.** The index and the reference examples are Polar at the pinned commit `6a6202a`, while a pull request changes Polar's `main` as it is today. Every pull request result says so (`base_mismatch_note`): the evidence can be older than the code the pull request changes. The index is not rebuilt for a pull request.
+- **Logs.** A pull request check adds `pr_number` and `pr_repo` to its line in `data/logs/checks.jsonl`; as before, no code and no key or token.
+
+A pull request check costs the same as a pasted diff of the same size: one model call. The diff sample of the evaluation used 7,377 input and 284 output tokens, about $0.018 at the `claude-sonnet-5-5` list price; an in-scope diff at the 400-line limit adds roughly 6,000 input tokens, about $0.03 in all. Reading from GitHub is free.
+
+## Mock mode (the hosted demo)
+
+Mock mode is what the Vercel site and a build without `VITE_BACKEND_MODE=live` show. It sends nothing and calls no backend and no GitHub. It does not invent anything either:
+
+- **The setup is real:** `polarsource/polar @ 6a6202a`, the 5 rules of `repos/polar/rules.json`, and the model of the evaluation run.
+- **The samples are evaluation cases** (`r1_obvious`, `r4_obvious`, `clean_service` and the diff `diff_added_r1`), and **their results are the answers the live system gave** for exactly those inputs in the first full-mode run of `eval/results/2026-11-30_2147.json`: findings, explanations, evidence paths and lines, dropped findings, timings and token usage.
+- **Project code is linked, not stored.** Evidence blocks keep their path and lines and link to GitHub at the pinned commit; Polar's code is never copied into this repository. The model's quotes are not kept in results files, so they are left out, not made up. `web/src/data/demo.json` lists these missing fields.
+- **History** starts with the same saved checks. Other pasted code gets an honest "only the samples have saved results" message, and the pull request tab says it is available in live mode, since no pull request check has been saved.
+
+The data comes from one command, which rebuilds each sample's prompt locally and stops unless it matches the SHA-256 the run recorded (it needs the Polar clone and the index, and makes no model call):
+
+```
+python -m eval.export_demo --results eval/results/2026-11-30_2147.json
+```
 
 ## Evaluation
 
@@ -169,11 +197,11 @@ python -m eval.export_web --results eval/results/<stamp>.json
 ## Tests
 
 ```
-python -m pytest backend    # 281 passed, 1 skipped
-cd web && npm test          # 82 passed
+python -m pytest backend    # 310 passed, 1 skipped
+cd web && npm test          # 104 passed
 ```
 
-The backend tests use fake models and tiny fake repositories, so they need no API key, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.
+The backend tests use fake models, a fake GitHub and tiny fake repositories, so they need no API key, no network, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.
 
 ## Repository layout
 
@@ -181,6 +209,7 @@ The backend tests use fake models and tiny fake repositories, so they need no AP
 backend/
   api/            FastAPI app (python -m backend.api), local only
   checking/       prompt, the model call, output schema, validation, diff parsing
+  github/         read-only GitHub client and the pull request scope filter
   indexing/       file walk, ast chunking, embeddings, FAISS index, search
   retrieval/      evidence blocks and the evidence quality filter
   tests/          pytest tests
@@ -192,6 +221,7 @@ eval/
   audits/         filled-in evidence audits
   results/        dated results files, never overwritten
   run.py          the evaluation runner (scoring.py and report.py: metrics and results)
+  export_web.py   the Evaluation page data; export_demo.py: the mock-mode data
 docs/
   evaluation.md   method, dataset, scoring and results of the final evaluation
 repos/polar/      config.json (clone path, pinned commit, scope) and rules.json (the 5 rules)
@@ -206,6 +236,7 @@ data/             gitignored: index, embedding model, logs
 - 73 cases, drafted by an AI assistant and reviewed by one person who also wrote the rules and the prompt. No second labeller yet.
 - 5 rules, Python only, one target project. The code takes the project from config files, but a second project has not been tried.
 - In a diff, only the added lines of `.py` files are checked.
+- A pull request is checked against an index of the pinned commit, not of its base branch today, so its evidence can be out of date. Pull requests over 400 lines or 20,000 bytes in scope are not checked.
 - Validation checks that a citation is real, not that the cited code follows the rule. That needs the human audit.
 - The evidence filter uses conservative regular expressions, so some legacy violations still reach the prompt.
 - Checked code is sent to the Anthropic API, so use the tool only with code you are allowed to share.
@@ -215,7 +246,7 @@ data/             gitignored: index, embedding model, logs
 
 - A second, independent labelling of the dataset (the blank sheet is ready).
 - Retrieval recall@k for every rule.
-- A real pull-request picker. That tab shows sample data today.
+- Checking pull requests against an index of their base branch, and larger pull requests in parts.
 - Fine-tuning the embedding model on project code.
 
 ## Team
@@ -228,4 +259,4 @@ data/             gitignored: index, embedding model, logs
 
 MIT, see [LICENSE](LICENSE).
 
-Polar is used as an evaluation target under its Apache-2.0 license. No Polar source code is stored in this repository. The rules and audits store only file paths and line numbers. Most evaluation cases are short snippets and diffs written in Polar's style, so they import Polar module names. The 9 cases taken from Polar store only a path and line range and are read from your local clone at run time.
+Polar is used as an evaluation target under its Apache-2.0 license. No Polar source code is stored in this repository. The rules, audits and mock-mode data store only file paths and line numbers. Most evaluation cases are short snippets and diffs written in Polar's style, so they import Polar module names. The 9 cases taken from Polar store only a path and line range and are read from your local clone at run time.

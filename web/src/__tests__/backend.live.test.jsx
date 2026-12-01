@@ -8,6 +8,7 @@ import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { LIVE_DIFF_SAMPLES, LIVE_SNIPPET_SAMPLES } from '../data/liveSamples.js';
 import { STALE_MESSAGE } from '../components/LiveFindingCard.jsx';
 import { STORAGE_KEY } from '../state/liveHistoryStore.js';
+import { formatTime } from '../utils/format.js';
 import { goTo, renderApp } from './renderApp.jsx';
 
 const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
@@ -119,12 +120,22 @@ function reply(data, status = 200) {
   return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(data) });
 }
 
-// A fake backend. `check` and `decisions` answer the two POSTs (a value or a function).
-function fakeBackend({ check = ONE_FINDING, decisions = { status: 'saved' }, health = HEALTH } = {}) {
+// A fake backend. `check` and `decisions` answer the two POSTs, `pulls` and `pull`
+// the two pull request reads (each a value or a function).
+function fakeBackend({
+  check = ONE_FINDING,
+  decisions = { status: 'saved' },
+  health = HEALTH,
+  pulls = () => reply(PULLS),
+  pull = (number) => reply(prPreview(number)),
+} = {}) {
   const fetchMock = vi.fn((url, options) => {
     if (url.startsWith('/api/health')) return reply(health);
     if (url === '/api/repos') return reply({ repos: [{ name: 'shop', label: 'example/shop — main' }] });
     if (url.startsWith('/api/rules')) return reply(RULES);
+    if (url === '/api/github/pulls?repo=shop') return typeof pulls === 'function' ? pulls() : reply(pulls);
+    const picked = /^\/api\/github\/pulls\/(\d+)\?repo=shop$/.exec(url);
+    if (picked) return pull(Number(picked[1]));
     if (url === '/api/check') return typeof check === 'function' ? check(options) : reply(check);
     if (url === '/api/decisions') return typeof decisions === 'function' ? decisions(options) : reply(decisions);
     return reply({ detail: 'Not found', code: 'http_error' }, 404);
@@ -361,17 +372,12 @@ describe('live mode', () => {
     ]);
   });
 
-  it('labels only the pull request tab as demo data', async () => {
-    const fetchMock = fakeBackend();
+  it('no tab is labelled as demo data any more', async () => {
+    fakeBackend();
     await renderConnected();
-    expect(screen.getByRole('tab', { name: /Paste diff/ }).textContent).not.toContain('Demo data');
-    fireEvent.click(screen.getByRole('tab', { name: /Pick pull request/ }));
-    expect(screen.getByRole('tab', { name: /Pick pull request/ }).textContent).toContain('Demo data');
-    expect(screen.getByText(/Demo data: the pull request tab shows mock results/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    expect(screen.getByRole('alert').textContent).toContain('Pull request selection arrives in a later phase');
-    expect(fetchMock.mock.calls.some(([url]) => url === '/api/check')).toBe(false);
+    for (const name of [/Paste snippet/, /Paste diff/, /Pick pull request/]) {
+      expect(screen.getByRole('tab', { name }).textContent).not.toMatch(/Demo|Live mode/);
+    }
   });
 });
 
@@ -1047,5 +1053,206 @@ describe('live mode: history and New check', () => {
     expect(within(line).queryByRole('button', { name: 'Check a snippet' })).toBeNull();
     expect(screen.queryByText('Prototype')).toBeNull();
     expect(screen.queryByText('Demo · mock data')).toBeNull();
+  });
+});
+
+// ---- Pick pull request in live mode -------------------------------------------
+
+const PR_TITLES = { 12: 'Add gift card lookup', 13: 'Fix refund rounding' };
+const BASE_NOTE =
+  'The index and the reference examples are example/shop — main, at the pinned commit abc1234. This pull request targets main as it is today, so the project code shown as evidence can be older than the code the pull request changes.';
+
+function pr(number, extra = {}) {
+  return {
+    number,
+    title: PR_TITLES[number] ?? `Change ${number}`,
+    author: 'example-dev',
+    state: 'open',
+    draft: false,
+    updated_at: '2026-11-30T10:00:00Z',
+    html_url: `https://github.com/example/shop/pull/${number}`,
+    base_ref: 'main',
+    head_sha: 'f'.repeat(40),
+    changed_files: 3,
+    additions: 40,
+    deletions: 2,
+    ...extra,
+  };
+}
+
+const PULLS = {
+  repo: 'shop',
+  github_repo: 'example/shop',
+  counts_included: true,
+  scope: ['src/'],
+  pulls: [pr(12), pr(13, { changed_files: 1, additions: 3, deletions: 1 })],
+};
+
+function prPreview(number, extra = {}) {
+  return {
+    repo: 'shop',
+    github_repo: 'example/shop',
+    pull: pr(number),
+    scope: ['src/'],
+    files: [{ path: SERVICE_PATH, status: 'modified', added_lines: 4, removed_lines: 0 }],
+    out_of_scope: [{ path: 'README.md', reason: 'not a Python file' }],
+    sizes: { files: 1, lines: 20, bytes: 700, added_lines: 4, limit_lines: 400, limit_bytes: 20000 },
+    empty: false,
+    too_large: false,
+    base_mismatch_note: BASE_NOTE,
+    ...extra,
+  };
+}
+
+function prResult() {
+  return {
+    ...DIFF_ONE_FINDING,
+    pull_request: { ...pr(12), github_repo: 'example/shop' },
+    out_of_scope: [{ path: 'README.md', reason: 'not a Python file' }],
+    base_mismatch_note: BASE_NOTE,
+  };
+}
+
+async function openPullRequests() {
+  await renderConnected();
+  fireEvent.click(screen.getByRole('tab', { name: 'Pick pull request' }));
+}
+
+describe('live mode: Pick pull request', () => {
+  it('lists pull requests, searches by number or title, and checks the picked one', async () => {
+    const fetchMock = fakeBackend({ check: () => reply(prResult()) });
+    await openPullRequests();
+    const rows = await screen.findAllByTestId('pr-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('#12');
+    expect(rows[0].textContent).toContain('Add gift card lookup');
+    expect(rows[0].textContent).toContain('example-dev');
+    expect(rows[0].textContent).toContain('3 files · +40 −2');
+    expect(rows[0].textContent).toContain(`updated ${formatTime(new Date('2026-11-30T10:00:00Z'))}`);
+    const link = within(rows[0]).getByRole('link', { name: 'Open #12 on GitHub' });
+    expect(link.getAttribute('href')).toBe('https://github.com/example/shop/pull/12');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const search = screen.getByLabelText('Search');
+    fireEvent.change(search, { target: { value: '#13' } });
+    expect(screen.getAllByTestId('pr-row').map((row) => row.textContent)).toEqual([expect.stringContaining('#13')]);
+    fireEvent.change(search, { target: { value: 'GIFT' } });
+    expect(screen.getAllByTestId('pr-row')[0].textContent).toContain('#12');
+    fireEvent.change(search, { target: { value: 'nothing like this' } });
+    expect(screen.getByText('No pull request matches “nothing like this”.')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+
+    fireEvent.click(within(screen.getAllByTestId('pr-row')[0]).getByRole('button'));
+    const preview = await screen.findByRole('region', { name: 'Pull request #12' });
+    expect(within(preview).getByTestId('pr-files').textContent).toContain(SERVICE_PATH);
+    expect(within(preview).getByTestId('pr-sizes').textContent).toBe(
+      '20 of 400 lines · 700 of 20,000 bytes · 4 added lines',
+    );
+    expect(within(preview).getByText('Not checked: 1 file')).toBeTruthy();
+    expect(within(preview).getByTestId('base-mismatch').textContent).toBe(BASE_NOTE);
+    expect(calls(fetchMock, '/api/check')).toEqual([]);
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Check' }));
+    expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', pr_number: 12, retrieval: true }]);
+    const title = await screen.findByTestId('pr-title');
+    expect(title.textContent).toContain('PR #12: Add gift card lookup');
+    expect(within(title).getByRole('link').getAttribute('href')).toBe('https://github.com/example/shop/pull/12');
+    expect(screen.getByTestId('base-mismatch').textContent).toBe(BASE_NOTE);
+    const file = screen.getByRole('region', { name: `File ${SERVICE_PATH}` });
+    expect(within(file).getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('region', { name: 'Skipped files' }).textContent).toContain('README.md');
+
+    goTo('History');
+    const [row] = screen.getAllByTestId('history-row');
+    expect(row.textContent).toContain('Pull request · #12 Add gift card lookup');
+    fireEvent.click(within(row).getByRole('button', { name: 'Re-run' }));
+    expect(screen.getByRole('tab', { name: 'Pick pull request' }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('region', { name: 'Pull request #12' })).toBeTruthy();
+    expect(calls(fetchMock, '/api/check')).toHaveLength(1); // nothing is sent until Check
+  });
+
+  it('shows a loading state, then says when the list is empty', async () => {
+    let answer;
+    fakeBackend({ pulls: () => new Promise((resolve) => (answer = resolve)) });
+    await openPullRequests();
+    expect(screen.getByText('Loading pull requests from GitHub…')).toBeTruthy();
+    await act(async () => answer({ ok: true, status: 200, json: () => Promise.resolve({ ...PULLS, pulls: [] }) }));
+    expect(await screen.findByText('No open or recently closed pull requests.')).toBeTruthy();
+  });
+
+  it('shows the rate limit with its reset time, and Try again reloads', async () => {
+    const reset = '2026-12-01T16:00:00+00:00';
+    let first = true;
+    fakeBackend({
+      pulls: () => {
+        if (!first) return reply(PULLS);
+        first = false;
+        return reply(
+          {
+            detail: 'The GitHub rate limit is used up. Adding a GITHUB_TOKEN to .env raises the limit.',
+            code: 'github_rate_limited',
+            reset_at: reset,
+          },
+          429,
+        );
+      },
+    });
+    await openPullRequests();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The GitHub rate limit is used up.');
+    expect(alert.textContent).toContain(`It resets at ${formatTime(new Date(reset))}.`);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findAllByTestId('pr-row')).toHaveLength(2);
+  });
+
+  it('says when GitHub cannot be reached', async () => {
+    fakeBackend({
+      pulls: () => reply({ detail: 'GitHub could not be reached from the backend.', code: 'github_network' }, 502),
+    });
+    await openPullRequests();
+    expect((await screen.findByRole('alert')).textContent).toContain('GitHub is not reachable from the backend right now.');
+  });
+
+  it('offers no Check for an empty in-scope diff or one that is too large', async () => {
+    const tooLarge = { files: 3, lines: 900, bytes: 41000, added_lines: 700, limit_lines: 400, limit_bytes: 20000 };
+    const fetchMock = fakeBackend({
+      pull: (number) =>
+        reply(
+          number === 12
+            ? prPreview(12, { files: [], empty: true, out_of_scope: [{ path: 'docs/a.md', reason: 'not a Python file' }] })
+            : prPreview(13, { too_large: true, sizes: tooLarge }),
+        ),
+    });
+    await openPullRequests();
+    const rows = await screen.findAllByTestId('pr-row');
+    fireEvent.click(within(rows[0]).getByRole('button'));
+    const empty = await screen.findByRole('region', { name: 'Pull request #12' });
+    expect(within(empty).getByRole('alert').textContent).toContain('Nothing to check');
+    expect(within(empty).queryByRole('button', { name: 'Check' })).toBeNull();
+
+    fireEvent.click(within(screen.getAllByTestId('pr-row')[1]).getByRole('button'));
+    const large = await screen.findByRole('region', { name: 'Pull request #13' });
+    expect(within(large).getByRole('alert').textContent).toContain(
+      'Too large to check in one call: the checked part has 900 lines and 41,000 bytes; the limit is 400 lines and 20,000 bytes.',
+    );
+    expect(within(large).queryByRole('button', { name: 'Check' })).toBeNull();
+    expect(calls(fetchMock, '/api/check')).toEqual([]);
+  });
+
+  it('a pull request check stopped by the GitHub rate limit says when it resets', async () => {
+    const reset = '2026-12-01T16:00:00+00:00';
+    fakeBackend({
+      check: () => reply({ detail: 'The GitHub rate limit is used up.', code: 'github_rate_limited', reset_at: reset }, 429),
+    });
+    await openPullRequests();
+    fireEvent.click(within((await screen.findAllByTestId('pr-row'))[0]).getByRole('button'));
+    const preview = await screen.findByRole('region', { name: 'Pull request #12' });
+    fireEvent.click(within(preview).getByRole('button', { name: 'Check' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The GitHub rate limit is used up.');
+    expect(screen.getByTestId('rate-limit-reset').textContent).toBe(
+      `The GitHub rate limit resets at ${formatTime(new Date(reset))}.`,
+    );
+    expect(screen.getByTestId('pr-title').textContent).toContain('PR #12: Add gift card lookup');
   });
 });

@@ -1,7 +1,7 @@
-// Past checks, newest first: mock entries plus every check run in this session
-// (live mode: also the checks saved in this browser). Each row is named by
-// what was checked ("Snippet · GiftCardService"), tagged with its result and
-// decisions, and can be opened or re-run.
+// Past checks, newest first: every check run in this session, plus the checks
+// saved in this browser (live mode) or the saved demo checks (mock mode). Each
+// row is named by what was checked ("Snippet · GiftCardService", "Pull request
+// · #12 …"), tagged with its result and decisions, and can be opened or re-run.
 import { History as HistoryIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import DemoControls from '../components/DemoControls.jsx';
@@ -53,7 +53,9 @@ export default function History() {
         <h1>History</h1>
         <p className="page__subtitle">
           Every check and the decisions made on its findings.
-          {isLive && ' Kept in this browser only.'}
+          {isLive
+            ? ' Kept in this browser only.'
+            : ' Demo: the first checks are saved results of a real run; new decisions stay in this page’s memory.'}
         </p>
       </header>
 
@@ -84,13 +86,12 @@ export default function History() {
             <tbody>
               {history.map((entry) => {
                 const { accepted, dismissed } = countDecisions(entry, decisions);
-                const demo = isLive && !entry.check?.live;
                 return (
                   <tr key={entry.id} data-testid="history-row">
                     <td className="table__time">{formatTime(entry.time)}</td>
                     <td className="table__wrap">
                       <span className="history__title">{checkTitle(entry)}</span>
-                      {demo && <span className="history__demo"> · Demo data</span>}
+                      {entry.check?.demo && <span className="history__demo"> · Saved result</span>}
                     </td>
                     <td className="table__wrap">
                       <ResultTags entry={entry} />

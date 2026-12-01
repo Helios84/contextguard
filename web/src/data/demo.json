@@ -1,0 +1,1599 @@
+{
+  "format_version": 1,
+  "note": "Real saved outputs of the live system, replayed in mock mode. Nothing here was invented: see source and missing_fields.",
+  "source": {
+    "results": "eval/results/2026-11-30_2147.json",
+    "results_sha256": "860854c41d3abebab66f04d9a7f23c2b903449addb203e5227e19c7b82db20fa",
+    "run": "full",
+    "ran_at": "2026-11-30T21:47:31-05:00",
+    "command": "python -m eval.export_demo"
+  },
+  "missing_fields": [
+    "findings[].snippet_quote: the quote the model gave is not kept in results files",
+    "findings[].evidence[].quote: as above",
+    "evidence[].lines: target repository code is never stored in this repository; open the path on GitHub at the pinned commit",
+    "check_id: demo checks have no backend id; Accept and Dismiss stay in the browser"
+  ],
+  "health": {
+    "status": "ok",
+    "repo": "polar",
+    "repo_label": "polarsource/polar @ 6a6202a",
+    "repo_url": "https://github.com/polarsource/polar",
+    "rules_checked": 5,
+    "index_ready": true,
+    "index_chunks": 11301,
+    "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+    "model": "claude-sonnet-5-5",
+    "limits": {
+      "snippet_bytes": 20000,
+      "snippet_lines": 400
+    },
+    "session": "demo"
+  },
+  "repos": {
+    "repos": [
+      {
+        "name": "polar",
+        "label": "polarsource/polar @ 6a6202a"
+      }
+    ]
+  },
+  "rules": {
+    "repo": "polar",
+    "repo_label": "polarsource/polar @ 6a6202a",
+    "repository": "polarsource/polar",
+    "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+    "note": "Every rule is taken from Polar's own documentation, written by its maintainers. Paths are relative to the Polar repository root. Example files were chosen so that the whole file follows the rule, not just the cited line.",
+    "rules": [
+      {
+        "id": "R1",
+        "title": "Database queries only in repository files",
+        "description": "All database queries must live in a module's repository.py. Services and endpoints must not build or run SQL queries themselves (no select(), update(), delete() or session.execute() in service.py or endpoints.py); they call a repository method instead.",
+        "source": "server/AGENTS.md, section \"Repository Pattern\" (\"ALL database queries MUST be in repository files.\")",
+        "examples": [
+          {
+            "file": "server/polar/billing_entry/service.py",
+            "line": 76,
+            "note": "service gets data through BillingEntryRepository.from_session(session); this file has no direct queries"
+          },
+          {
+            "file": "server/polar/order/repository.py",
+            "line": 120,
+            "note": "the query itself (select(...)) lives in the repository"
+          }
+        ],
+        "known_exceptions": "Some older services in Polar still contain direct queries (legacy code). Retrieved evidence for this rule must come from code that follows it."
+      },
+      {
+        "id": "R2",
+        "title": "Imports at the top of the module",
+        "description": "Keep import statements at the top of the module, never inside functions or methods.",
+        "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Imports\"; CONTRIBUTING.md, \"Place all imports at the top of files\"",
+        "examples": [
+          {
+            "file": "server/polar/billing_entry/service.py",
+            "line": 1,
+            "note": "all imports at module top; no imports inside functions in this file"
+          }
+        ],
+        "known_exceptions": "A few older modules import inside functions to avoid circular imports."
+      },
+      {
+        "id": "R3",
+        "title": "Service singletons are imported with a _service alias",
+        "description": "A service singleton is named with the bare domain noun in its own module, and callers import it with a _service suffix alias, for example \"from polar.customer.service import customer as customer_service\".",
+        "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Service singletons & imports\"",
+        "examples": [
+          {
+            "file": "server/polar/billing_entry/service.py",
+            "line": 15,
+            "note": "from polar.billing_interval.service import billing_interval as billing_interval_service"
+          }
+        ],
+        "known_exceptions": null
+      },
+      {
+        "id": "R4",
+        "title": "Pass related ORM objects, not ids",
+        "description": "When creating an ORM object, set the related object, not its foreign-key id. Write Model(case=case, author_user=user), not Model(case_id=case.id, author_user_id=user.id).",
+        "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Creating ORM objects — pass objects, not ids\"",
+        "examples": [
+          {
+            "file": "server/polar/wallet/service.py",
+            "line": 118,
+            "note": "Wallet(type=..., currency=currency, customer=customer)"
+          }
+        ],
+        "known_exceptions": null
+      },
+      {
+        "id": "R5",
+        "title": "Sessions come from dependency injection in endpoints",
+        "description": "Endpoints receive the database session through FastAPI dependency injection, for example \"session: AsyncReadSession = Depends(get_db_read_session)\", and never create or open a session themselves.",
+        "source": "server/AGENTS.md, section \"Conventions (enforced in review)\" > \"Imports\" (\"use FastAPI dependency injection for sessions, repositories, and services\")",
+        "examples": [
+          {
+            "file": "server/polar/wallet/endpoints.py",
+            "line": 26,
+            "note": "session: AsyncReadSession = Depends(get_db_read_session)"
+          }
+        ],
+        "known_exceptions": null
+      }
+    ]
+  },
+  "samples": [
+    {
+      "id": "r1_obvious",
+      "input_type": "snippet",
+      "tag": "R1",
+      "title": "Service runs its own query",
+      "case_id": "r1_obvious",
+      "code": "import uuid\nfrom collections.abc import Sequence\n\nfrom sqlalchemy import select\n\nfrom polar.models import GiftCard\nfrom polar.postgres import AsyncSession\n\n\nclass GiftCardService:\n    async def list_unredeemed(\n        self, session: AsyncSession, organization_id: uuid.UUID\n    ) -> Sequence[GiftCard]:\n        statement = (\n            select(GiftCard)\n            .where(\n                GiftCard.organization_id == organization_id,\n                GiftCard.redeemed_at.is_(None),\n                GiftCard.deleted_at.is_(None),\n            )\n            .order_by(GiftCard.created_at.desc())\n        )\n        result = await session.execute(statement)\n        return result.scalars().all()\n\n\ngift_card = GiftCardService()\n",
+      "result": {
+        "check_id": null,
+        "backend_session": null,
+        "repo": "polar",
+        "repo_label": "polarsource/polar @ 6a6202a",
+        "repo_url": "https://github.com/polarsource/polar",
+        "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+        "model": "claude-sonnet-5-5",
+        "retrieval": true,
+        "rules_checked": 5,
+        "rule_ids": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "snippet_lines": 27,
+        "findings": [
+          {
+            "rule_id": "R1",
+            "rule_name": "Database queries only in repository files",
+            "snippet_start_line": 14,
+            "snippet_end_line": 23,
+            "snippet_quote": null,
+            "explanation": "The service builds a select() query and runs it with session.execute() directly instead of calling a repository method.",
+            "confidence": "high",
+            "evidence": [
+              {
+                "evidence_id": "E1",
+                "source": "reference",
+                "path": "server/polar/billing_entry/service.py",
+                "start_line": 76,
+                "end_line": 77,
+                "quote": null,
+                "block": {
+                  "path": "server/polar/billing_entry/service.py",
+                  "start_line": 70,
+                  "end_line": 90,
+                  "lines": null
+                }
+              }
+            ]
+          }
+        ],
+        "dropped": [],
+        "evidence": [
+          {
+            "evidence_id": "E1",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 70,
+            "end_line": 90,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E2",
+            "source": "reference",
+            "path": "server/polar/order/repository.py",
+            "start_line": 114,
+            "end_line": 134,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E3",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 1,
+            "end_line": 29,
+            "lines": null,
+            "rule_ids": [
+              "R2",
+              "R3"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E4",
+            "source": "reference",
+            "path": "server/polar/wallet/service.py",
+            "start_line": 112,
+            "end_line": 132,
+            "lines": null,
+            "rule_ids": [
+              "R4"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E5",
+            "source": "reference",
+            "path": "server/polar/wallet/endpoints.py",
+            "start_line": 20,
+            "end_line": 40,
+            "lines": null,
+            "rule_ids": [
+              "R5"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E6",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 247,
+            "end_line": 272,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PlainService.get_cards",
+            "kind": "method",
+            "rank": 1,
+            "score": 0.9039,
+            "note": null
+          },
+          {
+            "evidence_id": "E7",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 234,
+            "end_line": 241,
+            "lines": null,
+            "rule_ids": [],
+            "name": "_card_getter_task",
+            "kind": "function",
+            "rank": 2,
+            "score": 0.9008,
+            "note": null
+          },
+          {
+            "evidence_id": "E8",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 227,
+            "end_line": 231,
+            "lines": null,
+            "rule_ids": [],
+            "name": "<module>",
+            "kind": "module_gap",
+            "rank": 3,
+            "score": 0.8922,
+            "note": null
+          },
+          {
+            "evidence_id": "E9",
+            "source": "retrieved",
+            "path": "server/polar/merchant_migration/repository.py",
+            "start_line": 528,
+            "end_line": 538,
+            "lines": null,
+            "rule_ids": [],
+            "name": "MerchantMigrationRecordRepository.list_discount_records",
+            "kind": "method",
+            "rank": 4,
+            "score": 0.8922,
+            "note": null
+          },
+          {
+            "evidence_id": "E10",
+            "source": "retrieved",
+            "path": "server/polar/payment_method/service.py",
+            "start_line": 193,
+            "end_line": 270,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PaymentMethodService.send_expiration_reminder_email",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.8921,
+            "note": null
+          }
+        ],
+        "evidence_filtered": [
+          {
+            "path": "server/polar/payment/service.py",
+            "start_line": 37,
+            "end_line": 96,
+            "name": "PaymentService.list",
+            "kind": "method",
+            "rank": 2,
+            "score": 0.9032,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 61
+              }
+            ]
+          },
+          {
+            "path": "server/polar/user_organization/service.py",
+            "start_line": 125,
+            "end_line": 141,
+            "name": "UserOrganizationService.list_by_org",
+            "kind": "method",
+            "rank": 4,
+            "score": 0.8999,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 129
+              }
+            ]
+          },
+          {
+            "path": "server/polar/refund/service.py",
+            "start_line": 124,
+            "end_line": 179,
+            "name": "RefundService.list",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.8999,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 148
+              }
+            ]
+          },
+          {
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 511,
+            "end_line": 564,
+            "name": "PlainService._get_organization_card",
+            "kind": "method",
+            "rank": 6,
+            "score": 0.8998,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 517
+              }
+            ]
+          },
+          {
+            "path": "server/polar/checkout/service.py",
+            "start_line": 293,
+            "end_line": 355,
+            "name": "CheckoutService.list",
+            "kind": "method",
+            "rank": 7,
+            "score": 0.8992,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 321
+              }
+            ]
+          },
+          {
+            "path": "server/polar/user_organization/service.py",
+            "start_line": 153,
+            "end_line": 158,
+            "name": "UserOrganizationService.list_by_user_id",
+            "kind": "method",
+            "rank": 8,
+            "score": 0.896,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 157
+              }
+            ]
+          },
+          {
+            "path": "server/polar/discount/service.py",
+            "start_line": 418,
+            "end_line": 454,
+            "name": "DiscountService.get_by_id_and_organization",
+            "kind": "method",
+            "rank": 9,
+            "score": 0.8959,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 428
+              }
+            ]
+          },
+          {
+            "path": "server/polar/benefit/service.py",
+            "start_line": 40,
+            "end_line": 113,
+            "name": "BenefitService.list",
+            "kind": "method",
+            "rank": 10,
+            "score": 0.8957,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 65
+              }
+            ]
+          },
+          {
+            "path": "server/polar/wallet/service.py",
+            "start_line": 18,
+            "end_line": 52,
+            "name": "WalletService.list",
+            "kind": "method",
+            "rank": 11,
+            "score": 0.8953,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 37
+              }
+            ]
+          },
+          {
+            "path": "server/polar/payment/service.py",
+            "start_line": 98,
+            "end_line": 109,
+            "name": "PaymentService.get",
+            "kind": "method",
+            "rank": 12,
+            "score": 0.8949,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 108
+              }
+            ]
+          },
+          {
+            "path": "server/polar/payment_method/service.py",
+            "start_line": 301,
+            "end_line": 315,
+            "name": "PaymentMethodService._reassign_subscriptions_payment_method",
+            "kind": "method",
+            "rank": 13,
+            "score": 0.8939,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 308
+              }
+            ]
+          },
+          {
+            "path": "server/polar/order/service.py",
+            "start_line": 377,
+            "end_line": 471,
+            "name": "OrderService.list",
+            "kind": "method",
+            "rank": 14,
+            "score": 0.8934,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 420
+              }
+            ]
+          },
+          {
+            "path": "server/polar/dispute/service.py",
+            "start_line": 82,
+            "end_line": 116,
+            "name": "DisputeService.list",
+            "kind": "method",
+            "rank": 15,
+            "score": 0.8926,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 104
+              }
+            ]
+          },
+          {
+            "path": "server/polar/discount/service.py",
+            "start_line": 456,
+            "end_line": 478,
+            "name": "DiscountService.get_by_code_and_organization",
+            "kind": "method",
+            "rank": 18,
+            "score": 0.8921,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 464
+              }
+            ]
+          }
+        ],
+        "retrieval_candidates": 30,
+        "prompt_sha256": "d1732155691635522c34bbad7b45be1733cc31f25f565a2d859ee462d60f93e6",
+        "latency_ms": 1875,
+        "usage": {
+          "input_tokens": 7351,
+          "output_tokens": 195
+        },
+        "timings_ms": {
+          "input": 25,
+          "retrieval": 61,
+          "filter": 4,
+          "references": 2,
+          "prompt": 0,
+          "model": 1875,
+          "validation": 0,
+          "total": 1968
+        }
+      }
+    },
+    {
+      "id": "r4_obvious",
+      "input_type": "snippet",
+      "tag": "R4",
+      "title": "Ids passed instead of objects",
+      "case_id": "r4_obvious",
+      "code": "from polar.kit.utils import utc_now\nfrom polar.models import Customer, GiftCard, Organization\nfrom polar.postgres import AsyncSession\n\nfrom .repository import GiftCardRepository\n\n\nclass GiftCardService:\n    async def issue(\n        self,\n        session: AsyncSession,\n        *,\n        organization: Organization,\n        customer: Customer,\n        amount: int,\n    ) -> GiftCard:\n        repository = GiftCardRepository.from_session(session)\n        gift_card = GiftCard(\n            organization_id=organization.id,\n            customer_id=customer.id,\n            balance=amount,\n            issued_at=utc_now(),\n        )\n        return await repository.create(gift_card, flush=True)\n\n\ngift_card = GiftCardService()\n",
+      "result": {
+        "check_id": null,
+        "backend_session": null,
+        "repo": "polar",
+        "repo_label": "polarsource/polar @ 6a6202a",
+        "repo_url": "https://github.com/polarsource/polar",
+        "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+        "model": "claude-sonnet-5-5",
+        "retrieval": true,
+        "rules_checked": 5,
+        "rule_ids": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "snippet_lines": 27,
+        "findings": [
+          {
+            "rule_id": "R4",
+            "rule_name": "Pass related ORM objects, not ids",
+            "snippet_start_line": 19,
+            "snippet_end_line": 20,
+            "snippet_quote": null,
+            "explanation": "The GiftCard is created with foreign-key ids instead of the related objects. It should pass organization=organization and customer=customer.",
+            "confidence": "high",
+            "evidence": [
+              {
+                "evidence_id": "E4",
+                "source": "reference",
+                "path": "server/polar/wallet/service.py",
+                "start_line": 118,
+                "end_line": 122,
+                "quote": null,
+                "block": {
+                  "path": "server/polar/wallet/service.py",
+                  "start_line": 112,
+                  "end_line": 132,
+                  "lines": null
+                }
+              }
+            ]
+          }
+        ],
+        "dropped": [],
+        "evidence": [
+          {
+            "evidence_id": "E1",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 70,
+            "end_line": 90,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E2",
+            "source": "reference",
+            "path": "server/polar/order/repository.py",
+            "start_line": 114,
+            "end_line": 134,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E3",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 1,
+            "end_line": 29,
+            "lines": null,
+            "rule_ids": [
+              "R2",
+              "R3"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E4",
+            "source": "reference",
+            "path": "server/polar/wallet/service.py",
+            "start_line": 112,
+            "end_line": 132,
+            "lines": null,
+            "rule_ids": [
+              "R4"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E5",
+            "source": "reference",
+            "path": "server/polar/wallet/endpoints.py",
+            "start_line": 20,
+            "end_line": 40,
+            "lines": null,
+            "rule_ids": [
+              "R5"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E6",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 234,
+            "end_line": 241,
+            "lines": null,
+            "rule_ids": [],
+            "name": "_card_getter_task",
+            "kind": "function",
+            "rank": 1,
+            "score": 0.9237,
+            "note": null
+          },
+          {
+            "evidence_id": "E7",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 247,
+            "end_line": 272,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PlainService.get_cards",
+            "kind": "method",
+            "rank": 2,
+            "score": 0.9203,
+            "note": null
+          },
+          {
+            "evidence_id": "E8",
+            "source": "retrieved",
+            "path": "server/polar/account/service.py",
+            "start_line": 39,
+            "end_line": 45,
+            "lines": null,
+            "rule_ids": [],
+            "name": "AccountService.get_by_organization",
+            "kind": "method",
+            "rank": 3,
+            "score": 0.9163,
+            "note": null
+          },
+          {
+            "evidence_id": "E9",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 227,
+            "end_line": 231,
+            "lines": null,
+            "rule_ids": [],
+            "name": "<module>",
+            "kind": "module_gap",
+            "rank": 4,
+            "score": 0.9141,
+            "note": null
+          },
+          {
+            "evidence_id": "E10",
+            "source": "retrieved",
+            "path": "server/polar/organization_domain/service.py",
+            "start_line": 82,
+            "end_line": 89,
+            "lines": null,
+            "rule_ids": [],
+            "name": "OrganizationDomainService.get",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.9098,
+            "note": null
+          }
+        ],
+        "evidence_filtered": [
+          {
+            "path": "server/polar/customer/service.py",
+            "start_line": 197,
+            "end_line": 210,
+            "name": "CustomerService.get",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.9132,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 207
+              }
+            ]
+          },
+          {
+            "path": "server/polar/payment/service.py",
+            "start_line": 98,
+            "end_line": 109,
+            "name": "PaymentService.get",
+            "kind": "method",
+            "rank": 6,
+            "score": 0.9104,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 108
+              }
+            ]
+          }
+        ],
+        "retrieval_candidates": 30,
+        "prompt_sha256": "25b5fd898fa25f12e0b5825f9870d0318615dd586bbcb6c05b14dfc4440a809c",
+        "latency_ms": 2267,
+        "usage": {
+          "input_tokens": 6152,
+          "output_tokens": 212
+        },
+        "timings_ms": {
+          "input": 24,
+          "retrieval": 61,
+          "filter": 0,
+          "references": 2,
+          "prompt": 0,
+          "model": 2267,
+          "validation": 0,
+          "total": 2355
+        }
+      }
+    },
+    {
+      "id": "clean_service",
+      "input_type": "snippet",
+      "tag": "Clean",
+      "title": "Service that follows the rules",
+      "case_id": "clean_service",
+      "code": "import uuid\nfrom collections.abc import Sequence\n\nfrom polar.customer.service import customer as customer_service\nfrom polar.kit.utils import utc_now\nfrom polar.models import GiftCard, Organization\nfrom polar.postgres import AsyncSession\n\nfrom .repository import GiftCardRepository\n\n\nclass GiftCardService:\n    async def list_unredeemed(\n        self, session: AsyncSession, organization: Organization\n    ) -> Sequence[GiftCard]:\n        repository = GiftCardRepository.from_session(session)\n        return await repository.list_unredeemed_by_organization(organization.id)\n\n    async def issue(\n        self,\n        session: AsyncSession,\n        *,\n        organization: Organization,\n        customer_id: uuid.UUID,\n        amount: int,\n    ) -> GiftCard:\n        customer = await customer_service.get(session, customer_id)\n        repository = GiftCardRepository.from_session(session)\n        return await repository.create(\n            GiftCard(\n                organization=organization,\n                customer=customer,\n                balance=amount,\n                issued_at=utc_now(),\n            ),\n            flush=True,\n        )\n\n\ngift_card = GiftCardService()\n",
+      "result": {
+        "check_id": null,
+        "backend_session": null,
+        "repo": "polar",
+        "repo_label": "polarsource/polar @ 6a6202a",
+        "repo_url": "https://github.com/polarsource/polar",
+        "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+        "model": "claude-sonnet-5-5",
+        "retrieval": true,
+        "rules_checked": 5,
+        "rule_ids": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "snippet_lines": 40,
+        "findings": [],
+        "dropped": [],
+        "evidence": [
+          {
+            "evidence_id": "E1",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 70,
+            "end_line": 90,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E2",
+            "source": "reference",
+            "path": "server/polar/order/repository.py",
+            "start_line": 114,
+            "end_line": 134,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E3",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 1,
+            "end_line": 29,
+            "lines": null,
+            "rule_ids": [
+              "R2",
+              "R3"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E4",
+            "source": "reference",
+            "path": "server/polar/wallet/service.py",
+            "start_line": 112,
+            "end_line": 132,
+            "lines": null,
+            "rule_ids": [
+              "R4"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E5",
+            "source": "reference",
+            "path": "server/polar/wallet/endpoints.py",
+            "start_line": 20,
+            "end_line": 40,
+            "lines": null,
+            "rule_ids": [
+              "R5"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E6",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 247,
+            "end_line": 272,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PlainService.get_cards",
+            "kind": "method",
+            "rank": 1,
+            "score": 0.9133,
+            "note": null
+          },
+          {
+            "evidence_id": "E7",
+            "source": "retrieved",
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 234,
+            "end_line": 241,
+            "lines": null,
+            "rule_ids": [],
+            "name": "_card_getter_task",
+            "kind": "function",
+            "rank": 2,
+            "score": 0.9117,
+            "note": null
+          },
+          {
+            "evidence_id": "E8",
+            "source": "retrieved",
+            "path": "server/polar/payment_method/service.py",
+            "start_line": 193,
+            "end_line": 270,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PaymentMethodService.send_expiration_reminder_email",
+            "kind": "method",
+            "rank": 3,
+            "score": 0.9066,
+            "note": null
+          },
+          {
+            "evidence_id": "E9",
+            "source": "retrieved",
+            "path": "server/polar/account/service.py",
+            "start_line": 39,
+            "end_line": 45,
+            "lines": null,
+            "rule_ids": [],
+            "name": "AccountService.get_by_organization",
+            "kind": "method",
+            "rank": 4,
+            "score": 0.9052,
+            "note": null
+          },
+          {
+            "evidence_id": "E10",
+            "source": "retrieved",
+            "path": "server/polar/integrations/polar/service.py",
+            "start_line": 539,
+            "end_line": 556,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PolarSelfService.list_payment_methods",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.9036,
+            "note": null
+          }
+        ],
+        "evidence_filtered": [
+          {
+            "path": "server/polar/customer/service.py",
+            "start_line": 197,
+            "end_line": 210,
+            "name": "CustomerService.get",
+            "kind": "method",
+            "rank": 3,
+            "score": 0.9079,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 207
+              }
+            ]
+          },
+          {
+            "path": "server/polar/checkout/service.py",
+            "start_line": 293,
+            "end_line": 355,
+            "name": "CheckoutService.list",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.9064,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 321
+              }
+            ]
+          },
+          {
+            "path": "server/polar/payment/service.py",
+            "start_line": 98,
+            "end_line": 109,
+            "name": "PaymentService.get",
+            "kind": "method",
+            "rank": 6,
+            "score": 0.9053,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 108
+              }
+            ]
+          },
+          {
+            "path": "server/polar/integrations/plain/service.py",
+            "start_line": 511,
+            "end_line": 564,
+            "name": "PlainService._get_organization_card",
+            "kind": "method",
+            "rank": 8,
+            "score": 0.905,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 517
+              }
+            ]
+          },
+          {
+            "path": "server/polar/wallet/service.py",
+            "start_line": 18,
+            "end_line": 52,
+            "name": "WalletService.list",
+            "kind": "method",
+            "rank": 9,
+            "score": 0.9046,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 37
+              }
+            ]
+          }
+        ],
+        "retrieval_candidates": 30,
+        "prompt_sha256": "552f5135ec7b03245d45b841679520cf28acff2087876d9acd62e4fbf29ae6cd",
+        "latency_ms": 1334,
+        "usage": {
+          "input_tokens": 7616,
+          "output_tokens": 10
+        },
+        "timings_ms": {
+          "input": 25,
+          "retrieval": 96,
+          "filter": 2,
+          "references": 2,
+          "prompt": 0,
+          "model": 1334,
+          "validation": 0,
+          "total": 1460
+        }
+      }
+    },
+    {
+      "id": "diff_added_r1",
+      "input_type": "diff",
+      "tag": "R1",
+      "title": "Diff: new service method runs a query",
+      "case_id": "diff_added_r1",
+      "code": "diff --git a/server/polar/promo_banner/service.py b/server/polar/promo_banner/service.py\nindex 1a2b3c4..5d6e7f8 100644\n--- a/server/polar/promo_banner/service.py\n+++ b/server/polar/promo_banner/service.py\n@@ -1,3 +1,8 @@\n+from collections.abc import Sequence\n+\n+from sqlalchemy import select\n+\n+from polar.kit.utils import utc_now\n from polar.models import Organization, PromoBanner\n from polar.postgres import AsyncSession\n \n@@ -11,5 +16,15 @@\n         repository = PromoBannerRepository.from_session(session)\n         return await repository.get_active_by_organization(organization)\n \n+    async def list_expired(\n+        self, session: AsyncSession, organization: Organization\n+    ) -> Sequence[PromoBanner]:\n+        statement = select(PromoBanner).where(\n+            PromoBanner.organization_id == organization.id,\n+            PromoBanner.ends_at < utc_now(),\n+        )\n+        result = await session.execute(statement)\n+        return result.scalars().all()\n+\n \n promo_banner = PromoBannerService()\n",
+      "result": {
+        "check_id": null,
+        "backend_session": null,
+        "repo": "polar",
+        "repo_label": "polarsource/polar @ 6a6202a",
+        "repo_url": "https://github.com/polarsource/polar",
+        "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+        "model": "claude-sonnet-5-5",
+        "retrieval": true,
+        "rules_checked": 5,
+        "rule_ids": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "input": "diff",
+        "snippet_lines": 23,
+        "files": [
+          {
+            "path": "server/polar/promo_banner/service.py",
+            "old_path": null,
+            "status": "modified",
+            "added_lines": 15,
+            "hunks": [
+              {
+                "start_line": 1,
+                "end_line": 8,
+                "lines": [
+                  {
+                    "number": 1,
+                    "text": "from collections.abc import Sequence",
+                    "added": true
+                  },
+                  {
+                    "number": 2,
+                    "text": "",
+                    "added": true
+                  },
+                  {
+                    "number": 3,
+                    "text": "from sqlalchemy import select",
+                    "added": true
+                  },
+                  {
+                    "number": 4,
+                    "text": "",
+                    "added": true
+                  },
+                  {
+                    "number": 5,
+                    "text": "from polar.kit.utils import utc_now",
+                    "added": true
+                  },
+                  {
+                    "number": 6,
+                    "text": "from polar.models import Organization, PromoBanner",
+                    "added": false
+                  },
+                  {
+                    "number": 7,
+                    "text": "from polar.postgres import AsyncSession",
+                    "added": false
+                  },
+                  {
+                    "number": 8,
+                    "text": "",
+                    "added": false
+                  }
+                ]
+              },
+              {
+                "start_line": 16,
+                "end_line": 30,
+                "lines": [
+                  {
+                    "number": 16,
+                    "text": "        repository = PromoBannerRepository.from_session(session)",
+                    "added": false
+                  },
+                  {
+                    "number": 17,
+                    "text": "        return await repository.get_active_by_organization(organization)",
+                    "added": false
+                  },
+                  {
+                    "number": 18,
+                    "text": "",
+                    "added": false
+                  },
+                  {
+                    "number": 19,
+                    "text": "    async def list_expired(",
+                    "added": true
+                  },
+                  {
+                    "number": 20,
+                    "text": "        self, session: AsyncSession, organization: Organization",
+                    "added": true
+                  },
+                  {
+                    "number": 21,
+                    "text": "    ) -> Sequence[PromoBanner]:",
+                    "added": true
+                  },
+                  {
+                    "number": 22,
+                    "text": "        statement = select(PromoBanner).where(",
+                    "added": true
+                  },
+                  {
+                    "number": 23,
+                    "text": "            PromoBanner.organization_id == organization.id,",
+                    "added": true
+                  },
+                  {
+                    "number": 24,
+                    "text": "            PromoBanner.ends_at < utc_now(),",
+                    "added": true
+                  },
+                  {
+                    "number": 25,
+                    "text": "        )",
+                    "added": true
+                  },
+                  {
+                    "number": 26,
+                    "text": "        result = await session.execute(statement)",
+                    "added": true
+                  },
+                  {
+                    "number": 27,
+                    "text": "        return result.scalars().all()",
+                    "added": true
+                  },
+                  {
+                    "number": 28,
+                    "text": "",
+                    "added": true
+                  },
+                  {
+                    "number": 29,
+                    "text": "",
+                    "added": false
+                  },
+                  {
+                    "number": 30,
+                    "text": "promo_banner = PromoBannerService()",
+                    "added": false
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "skipped": [],
+        "findings": [
+          {
+            "rule_id": "R1",
+            "rule_name": "Database queries only in repository files",
+            "snippet_start_line": 22,
+            "snippet_end_line": 26,
+            "snippet_quote": null,
+            "explanation": "The service method builds a select() statement and runs it with session.execute() directly. This query belongs in PromoBannerRepository, and the service should only call a repository method.",
+            "confidence": "high",
+            "evidence": [
+              {
+                "evidence_id": "E8",
+                "source": "retrieved",
+                "path": "server/polar/member/service.py",
+                "start_line": 607,
+                "end_line": 608,
+                "quote": null,
+                "block": {
+                  "path": "server/polar/member/service.py",
+                  "start_line": 602,
+                  "end_line": 608,
+                  "lines": null
+                }
+              }
+            ],
+            "path": "server/polar/promo_banner/service.py"
+          }
+        ],
+        "dropped": [],
+        "evidence": [
+          {
+            "evidence_id": "E1",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 70,
+            "end_line": 90,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E2",
+            "source": "reference",
+            "path": "server/polar/order/repository.py",
+            "start_line": 114,
+            "end_line": 134,
+            "lines": null,
+            "rule_ids": [
+              "R1"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E3",
+            "source": "reference",
+            "path": "server/polar/billing_entry/service.py",
+            "start_line": 1,
+            "end_line": 29,
+            "lines": null,
+            "rule_ids": [
+              "R2",
+              "R3"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E4",
+            "source": "reference",
+            "path": "server/polar/wallet/service.py",
+            "start_line": 112,
+            "end_line": 132,
+            "lines": null,
+            "rule_ids": [
+              "R4"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E5",
+            "source": "reference",
+            "path": "server/polar/wallet/endpoints.py",
+            "start_line": 20,
+            "end_line": 40,
+            "lines": null,
+            "rule_ids": [
+              "R5"
+            ],
+            "name": null,
+            "kind": null,
+            "rank": null,
+            "score": null,
+            "note": null
+          },
+          {
+            "evidence_id": "E6",
+            "source": "retrieved",
+            "path": "server/polar/customer_portal/service/organization.py",
+            "start_line": 1,
+            "end_line": 7,
+            "lines": null,
+            "rule_ids": [],
+            "name": "<module>",
+            "kind": "module_gap",
+            "rank": 1,
+            "score": 0.9257,
+            "note": null
+          },
+          {
+            "evidence_id": "E7",
+            "source": "retrieved",
+            "path": "server/polar/payout_account/service.py",
+            "start_line": 97,
+            "end_line": 106,
+            "lines": null,
+            "rule_ids": [],
+            "name": "PayoutAccountService.list",
+            "kind": "method",
+            "rank": 2,
+            "score": 0.9251,
+            "note": null
+          },
+          {
+            "evidence_id": "E8",
+            "source": "retrieved",
+            "path": "server/polar/member/service.py",
+            "start_line": 602,
+            "end_line": 608,
+            "lines": null,
+            "rule_ids": [],
+            "name": "MemberService.list_by_customer",
+            "kind": "method",
+            "rank": 3,
+            "score": 0.9213,
+            "note": null
+          },
+          {
+            "evidence_id": "E9",
+            "source": "retrieved",
+            "path": "server/polar/account/service.py",
+            "start_line": 39,
+            "end_line": 45,
+            "lines": null,
+            "rule_ids": [],
+            "name": "AccountService.get_by_organization",
+            "kind": "method",
+            "rank": 4,
+            "score": 0.9198,
+            "note": null
+          },
+          {
+            "evidence_id": "E10",
+            "source": "retrieved",
+            "path": "server/polar/meter/service.py",
+            "start_line": 1,
+            "end_line": 80,
+            "lines": null,
+            "rule_ids": [],
+            "name": "<module>",
+            "kind": "module_gap",
+            "rank": 5,
+            "score": 0.9185,
+            "note": "first 80 of 81 lines"
+          }
+        ],
+        "evidence_filtered": [
+          {
+            "path": "server/polar/checkout/service.py",
+            "start_line": 293,
+            "end_line": 355,
+            "name": "CheckoutService.list",
+            "kind": "method",
+            "rank": 3,
+            "score": 0.9226,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 321
+              }
+            ]
+          },
+          {
+            "path": "server/polar/user_organization/service.py",
+            "start_line": 125,
+            "end_line": 141,
+            "name": "UserOrganizationService.list_by_org",
+            "kind": "method",
+            "rank": 4,
+            "score": 0.9224,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 129
+              }
+            ]
+          },
+          {
+            "path": "server/polar/catalog/service.py",
+            "start_line": 94,
+            "end_line": 121,
+            "name": "CatalogService.list",
+            "kind": "method",
+            "rank": 5,
+            "score": 0.9217,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 112
+              }
+            ]
+          },
+          {
+            "path": "server/polar/order/service.py",
+            "start_line": 377,
+            "end_line": 471,
+            "name": "OrderService.list",
+            "kind": "method",
+            "rank": 7,
+            "score": 0.9209,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 420
+              }
+            ]
+          },
+          {
+            "path": "server/polar/user_organization/service.py",
+            "start_line": 153,
+            "end_line": 158,
+            "name": "UserOrganizationService.list_by_user_id",
+            "kind": "method",
+            "rank": 8,
+            "score": 0.9206,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 157
+              }
+            ]
+          },
+          {
+            "path": "server/polar/organization/service.py",
+            "start_line": 388,
+            "end_line": 410,
+            "name": "OrganizationService.list",
+            "kind": "method",
+            "rank": 9,
+            "score": 0.9203,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 404
+              }
+            ]
+          },
+          {
+            "path": "server/polar/customer/service.py",
+            "start_line": 81,
+            "end_line": 137,
+            "name": "CustomerService.list",
+            "kind": "method",
+            "rank": 10,
+            "score": 0.9202,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 103
+              }
+            ]
+          },
+          {
+            "path": "server/polar/notifications/service.py",
+            "start_line": 42,
+            "end_line": 53,
+            "name": "NotificationsService.get_for_user",
+            "kind": "method",
+            "rank": 12,
+            "score": 0.9195,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 46
+              }
+            ]
+          },
+          {
+            "path": "server/polar/subscription/service.py",
+            "start_line": 586,
+            "end_line": 691,
+            "name": "SubscriptionService.list",
+            "kind": "method",
+            "rank": 13,
+            "score": 0.9187,
+            "matches": [
+              {
+                "rule_id": "R1",
+                "line": 621
+              }
+            ]
+          }
+        ],
+        "retrieval_candidates": 30,
+        "prompt_sha256": "3e7dcd2e30d2a3d59dae3ee7fa4b16332af003b111af97719082132021f449de",
+        "latency_ms": 3690,
+        "usage": {
+          "input_tokens": 7377,
+          "output_tokens": 284
+        },
+        "timings_ms": {
+          "input": 27,
+          "retrieval": 65,
+          "filter": 3,
+          "references": 3,
+          "prompt": 0,
+          "model": 3690,
+          "validation": 0,
+          "total": 3789
+        }
+      }
+    }
+  ]
+}

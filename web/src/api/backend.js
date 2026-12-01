@@ -2,8 +2,8 @@
 //
 // Live mode is switched on by VITE_BACKEND_MODE=live, which is set only in
 // web/.env.development.local (gitignored). Every other build — the tests by
-// default and the Vercel site — is mock mode: the app shows mock data and
-// this module never calls fetch. The Vite dev server forwards /api to the
+// default and the Vercel site — is mock mode: the app replays saved results
+// (demoBackend.js) and this module never calls fetch. The Vite dev server forwards /api to the
 // backend at 127.0.0.1:8000, so the browser never needs the backend address,
 // and the API key stays in the backend.
 
@@ -17,11 +17,14 @@ const UNREACHABLE = `The backend is not reachable. Start it with: ${START_COMMAN
 const API_BASE = import.meta.env.VITE_BACKEND_MODE === 'live' ? '/api' : null;
 
 export class BackendError extends Error {
-  constructor(message, { status = null, unreachable = false } = {}) {
+  // data: the error body's other fields, e.g. { code, reset_at } for a GitHub rate
+  // limit or { code, sizes } for a pull request that is too large.
+  constructor(message, { status = null, unreachable = false, data = null } = {}) {
     super(message);
     this.name = 'BackendError';
     this.status = status;
     this.unreachable = unreachable;
+    this.data = data;
   }
 }
 
@@ -46,7 +49,9 @@ async function request(path, body) {
     data = null;
   }
   if (!response.ok) {
-    if (typeof data?.detail === 'string') throw new BackendError(data.detail, { status: response.status });
+    if (typeof data?.detail === 'string') {
+      throw new BackendError(data.detail, { status: response.status, data });
+    }
     // Without JSON, the answer came from the dev server's proxy: the backend is down.
     throw new BackendError(UNREACHABLE, { status: response.status, unreachable: true });
   }
@@ -54,13 +59,22 @@ async function request(path, body) {
   return data;
 }
 
+function checkBody({ repo, snippet, diff, prNumber, retrieval }) {
+  if (prNumber !== undefined) return { repo, pr_number: prNumber, retrieval };
+  return diff === undefined ? { repo, snippet, retrieval } : { repo, diff, retrieval };
+}
+
 export const backend = {
   health: (repo) => request(repo ? `/health?repo=${encodeURIComponent(repo)}` : '/health'),
   repos: () => request('/repos'),
   rules: (repo) => request(`/rules?repo=${encodeURIComponent(repo)}`),
-  // Exactly one of snippet or diff.
-  check: ({ repo, snippet, diff, retrieval = true }) =>
-    request('/check', diff === undefined ? { repo, snippet, retrieval } : { repo, diff, retrieval }),
+  // Exactly one of snippet, diff or prNumber.
+  check: ({ repo, snippet, diff, prNumber, retrieval = true }) =>
+    request('/check', checkBody({ repo, snippet, diff, prNumber, retrieval })),
   decide: ({ checkId, findingIndex, decision, reason }) =>
     request('/decisions', { check_id: checkId, finding_index: findingIndex, decision, reason }),
+  // Pull requests: the backend reads them from GitHub (read-only); the browser never does.
+  githubPulls: (repo) => request(`/github/pulls?repo=${encodeURIComponent(repo)}`),
+  githubPull: (repo, number) =>
+    request(`/github/pulls/${encodeURIComponent(String(number))}?repo=${encodeURIComponent(repo)}`),
 };

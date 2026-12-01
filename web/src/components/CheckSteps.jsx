@@ -81,12 +81,19 @@ export function CheckProgress({ check, ruleCount, project }) {
         The backend runs these steps in this order, in one request, so this page cannot see which one is running.
         Every step gets its real time when the answer arrives.
       </p>
-      <details className="fold">
-        <summary>
-          Submitted {what} ({pluralize(lines, 'line')})
-        </summary>
-        <CodePanel code={check.code} title={check.inputType === 'diff' ? 'Submitted diff' : 'Submitted snippet'} />
-      </details>
+      {check.inputType === 'pr' ? (
+        <p className="progress__note">
+          The backend fetches the diff of pull request #{check.pr?.number} from GitHub (read-only), keeps the
+          in-scope Python files, then runs these steps.
+        </p>
+      ) : (
+        <details className="fold">
+          <summary>
+            Submitted {what} ({pluralize(lines, 'line')})
+          </summary>
+          <CodePanel code={check.code} title={check.inputType === 'diff' ? 'Submitted diff' : 'Submitted snippet'} />
+        </details>
+      )}
     </section>
   );
 }

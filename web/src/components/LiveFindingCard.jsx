@@ -33,18 +33,33 @@ function excerpt(lines, firstLine, start, end, context = CONTEXT_LINES) {
   return { code: lines.slice(from - firstLine, to - firstLine + 1).join('\n'), firstLine: from };
 }
 
+// The demo data never holds project code (see api/demoBackend.js): the path then
+// links to the cited lines on GitHub instead.
+export const NO_CODE_NOTE = 'The demo does not store project code. Open the cited lines on GitHub at the pinned commit.';
+
 function EvidenceCard({ item, repoUrl, commit }) {
   const { block } = item;
+  const meta = (
+    <div className="evidence__head">
+      <RepoPath repoUrl={repoUrl} commit={commit} path={block.path} start={item.start_line} end={item.end_line} />
+      <span className="evidence__meta">
+        {SOURCE_LABELS[item.source] ?? item.source} · cited {lineRange(item.start_line, item.end_line).toLowerCase()}
+      </span>
+    </div>
+  );
+  if (!Array.isArray(block.lines)) {
+    return (
+      <li className="evidence evidence--live">
+        {meta}
+        <p className="muted evidence__no-code">{NO_CODE_NOTE}</p>
+      </li>
+    );
+  }
   const view = excerpt(block.lines, block.start_line, item.start_line, item.end_line);
   const last = view.firstLine + view.code.split('\n').length - 1;
   return (
     <li className="evidence evidence--live">
-      <div className="evidence__head">
-        <RepoPath repoUrl={repoUrl} commit={commit} path={block.path} start={item.start_line} end={item.end_line} />
-        <span className="evidence__meta">
-          {SOURCE_LABELS[item.source] ?? item.source} · cited {lineRange(item.start_line, item.end_line).toLowerCase()}
-        </span>
-      </div>
+      {meta}
       <CodePanel
         code={view.code}
         firstLine={view.firstLine}
@@ -56,7 +71,7 @@ function EvidenceCard({ item, repoUrl, commit }) {
 }
 
 // Accept / Dismiss, the saved decision with Undo, or why a decision cannot be saved.
-function FindingActions({ decision, stale, onDecide, onRerun }) {
+function FindingActions({ decision, stale, demo, onDecide, onRerun }) {
   const [mode, setMode] = useState('idle'); // 'idle' | 'choosing' | 'other'
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
@@ -100,7 +115,7 @@ function FindingActions({ decision, stale, onDecide, onRerun }) {
         <p className={`finding__decision finding__decision--${decision.decision}`}>
           {decision.reason ? `${label}: ${decision.reason}` : label}
         </p>
-        <span className="finding__logged">Saved to the decision log</span>
+        <span className="finding__logged">{demo ? 'Kept in this browser (demo)' : 'Saved to the decision log'}</span>
         <button type="button" className="button button--text" onClick={() => save(null)} disabled={saving}>
           Undo
         </button>
@@ -186,6 +201,7 @@ export default function LiveFindingCard({
   commit,
   decision,
   stale = false,
+  demo = false,
   onDecide,
   onRerun,
 }) {
@@ -258,7 +274,7 @@ export default function LiveFindingCard({
         </section>
       </div>
 
-      <FindingActions decision={decision} stale={stale} onDecide={onDecide} onRerun={onRerun} />
+      <FindingActions decision={decision} stale={stale} demo={demo} onDecide={onDecide} onRerun={onRerun} />
     </article>
   );
 }

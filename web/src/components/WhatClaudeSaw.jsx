@@ -13,7 +13,8 @@ function CitedBadge({ cited }) {
 }
 
 function BlockRow({ block, cited, repoUrl, commit }) {
-  const lines = block.lines.length;
+  const stored = Array.isArray(block.lines); // the demo data keeps paths and lines, never the code
+  const lines = stored ? block.lines.length : block.end_line - block.start_line + 1;
   const meta =
     block.source === 'reference'
       ? `example for ${block.rule_ids?.length ? block.rule_ids.join(', ') : 'a rule'}`
@@ -33,14 +34,18 @@ function BlockRow({ block, cited, repoUrl, commit }) {
         <span className="saw-block__meta">{meta}</span>
         <CitedBadge cited={cited} />
       </div>
-      <details className="fold fold--small">
-        <summary>Show code ({pluralize(lines, 'line')})</summary>
-        <CodePanel
-          code={block.lines.join('\n')}
-          firstLine={block.start_line}
-          title={`${block.evidence_id} · ${block.path} · ${lineRange(block.start_line, block.end_line).toLowerCase()}`}
-        />
-      </details>
+      {stored ? (
+        <details className="fold fold--small">
+          <summary>Show code ({pluralize(lines, 'line')})</summary>
+          <CodePanel
+            code={block.lines.join('\n')}
+            firstLine={block.start_line}
+            title={`${block.evidence_id} · ${block.path} · ${lineRange(block.start_line, block.end_line).toLowerCase()}`}
+          />
+        </details>
+      ) : (
+        <p className="muted saw-block__no-code">{pluralize(lines, 'line')} · code not stored in the demo, open the path on GitHub</p>
+      )}
     </li>
   );
 }

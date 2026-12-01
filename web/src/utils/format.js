@@ -9,6 +9,15 @@ export function formatTime(date, now = new Date()) {
   return `${day}, ${time}`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "2026-11-30T21:47:31-05:00" → "Nov 30, 2026": the date as written, without
+// time-zone surprises.
+export function formatDay(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  return match ? `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}` : 'an unknown date';
+}
+
 export function pluralize(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }

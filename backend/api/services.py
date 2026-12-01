@@ -24,6 +24,7 @@ from backend.checking.model import (
 )
 from backend.checking.pipeline import CHECK_LOG, HeadReader
 from backend.config import DATA_DIR, REPOS_DIR, Repository, list_repositories, load_repository
+from backend.github.client import TOKEN_VAR, GitHubClient
 from backend.indexing.search import Searcher, SearchError, open_searcher
 from backend.validate_config import read_git_head
 
@@ -55,6 +56,8 @@ class Services:
     head_reader: HeadReader = read_git_head
     check_log: Path | None = CHECK_LOG
     decisions_log: Path = DECISIONS_LOG
+    # Read-only GitHub access for the pull request tab; None turns it off.
+    github: GitHubClient | None = None
 
     @property
     def default_repo(self) -> str | None:
@@ -96,4 +99,6 @@ def load_services(
         client=client,
         settings_error=settings_error,
         model_name=env.get(MODEL_VAR, "").strip() or None,
+        # The token is optional; it is kept inside the client and never shown.
+        github=GitHubClient(token=env.get(TOKEN_VAR)),
     )

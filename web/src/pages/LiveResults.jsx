@@ -1,10 +1,12 @@
-// Results of a real check from the backend. States: running (the fixed steps
-// and a timer), error, and done: the summary bar with the verdict first, how
-// the check ran, the findings (or "No confident finding"), the checked input
-// collapsed, and "What Claude saw". A diff check shows its findings under
-// each file; hunks without findings stay collapsed.
-import { ShieldCheck, TriangleAlert } from 'lucide-react';
+// Results of a check. States: running (the fixed steps and a timer), error,
+// and done: the summary bar with the verdict first, how the check ran, the
+// findings (or "No confident finding"), the checked input collapsed, and
+// "What Claude saw". A diff check (pasted, or a pull request's in-scope files)
+// shows its findings under each file; hunks without findings stay collapsed.
+// In mock mode the same screen shows a saved result of a real run, and says so.
+import { ExternalLink, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
+import Badge from '../components/Badge.jsx';
 import { CheckProgress, CheckTimeline } from '../components/CheckSteps.jsx';
 import CodeLegend from '../components/CodeLegend.jsx';
 import CodePanel from '../components/CodePanel.jsx';
@@ -16,9 +18,40 @@ import { useAppState } from '../state/AppState.jsx';
 import { decisionOf } from '../state/decisions.js';
 import { canRerun, checkPath, useRerun } from '../state/historyEntries.js';
 import { shortName, useProjectInfo } from '../state/projectInfo.js';
-import { formatTime, pluralize } from '../utils/format.js';
+import { formatDay, formatTime, pluralize } from '../utils/format.js';
 
 const STATUS_LABELS = { added: 'New file', renamed: 'Renamed', modified: 'Modified' };
+const INPUT_LABELS = { snippet: 'Snippet', diff: 'Diff', pr: 'Pull request' };
+
+// "16:00 UTC" style reset time of a GitHub rate limit, in the viewer's time.
+function resetTime(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : formatTime(date);
+}
+
+function PullRequestTitle({ pr }) {
+  return (
+    <p className="pr-title" data-testid="pr-title">
+      <span>
+        PR #{pr.number}: {pr.title}
+      </span>
+      {pr.html_url && (
+        <a className="pr-title__link" href={pr.html_url} target="_blank" rel="noopener noreferrer">
+          Open on GitHub <ExternalLink size={13} aria-hidden="true" />
+        </a>
+      )}
+    </p>
+  );
+}
+
+function DemoNote({ result }) {
+  return (
+    <p className="demo-label" data-testid="demo-note">
+      <Badge tone="warning">Demo · mock data</Badge> Saved result of a real check on {formatDay(result.demo?.ran_at)}{' '}
+      ({result.demo?.results}). Nothing was sent; project code is linked, not stored.
+    </p>
+  );
+}
 const WHOLE_HUNK_MAX_LINES = 40;
 
 function snippetMarks(findings) {
@@ -102,7 +135,8 @@ export default function LiveResults({ check }) {
   const { result } = check;
   const ruleCount = result?.rules_checked ?? backend.health?.rules_checked ?? 0;
   const repoLabel = result?.repo_label ?? backend.health?.repo_label ?? check.repo;
-  const isDiff = check.inputType === 'diff';
+  const isPr = check.inputType === 'pr';
+  const isDiff = check.inputType === 'diff' || isPr;
   const snippetLines = check.code.split('\n');
   const findings = result?.findings ?? [];
   const indexed = findings.map((finding, index) => ({ finding, index }));
@@ -133,6 +167,7 @@ export default function LiveResults({ check }) {
       commit={result.pinned_commit}
       decision={decisionOf(decisions[check.id]?.[String(index)])}
       stale={stale}
+      demo={Boolean(check.demo)}
       onDecide={(decision, reason) => decideLive(check, index, decision, reason)}
       onRerun={onRerun}
     />
@@ -144,10 +179,12 @@ export default function LiveResults({ check }) {
     <div className="page">
       <header className="page__header">
         <h1>Results</h1>
+        {isPr && check.pr && <PullRequestTitle pr={check.pr} />}
         <p className="page__meta">
-          {isDiff ? 'Diff' : 'Snippet'}
+          {INPUT_LABELS[check.inputType] ?? 'Check'}
           {files} · {repoLabel} · {formatTime(check.ranAt)}
         </p>
+        {check.demo && result && <DemoNote result={result} />}
       </header>
 
       {check.status === 'running' && <CheckProgress check={check} ruleCount={ruleCount} project={projectName} />}
@@ -168,12 +205,22 @@ export default function LiveResults({ check }) {
           }
         >
           <p role="alert">{check.error}</p>
-          <p className="muted">No rules were checked. Your code is still in New check.</p>
+          {check.errorData?.reset_at && resetTime(check.errorData.reset_at) && (
+            <p data-testid="rate-limit-reset">The GitHub rate limit resets at {resetTime(check.errorData.reset_at)}.</p>
+          )}
+          <p className="muted">
+            {isPr ? 'No rules were checked. The pull request is still picked in New check.' : 'No rules were checked. Your code is still in New check.'}
+          </p>
         </EmptyState>
       )}
 
       {check.status === 'done' && (
         <>
+          {result.base_mismatch_note && (
+            <p className="notice notice--info" data-testid="base-mismatch">
+              {result.base_mismatch_note}
+            </p>
+          )}
           <SummaryBar
             result={result}
             onNewCheck={() => navigate('/')}
@@ -206,7 +253,7 @@ export default function LiveResults({ check }) {
                   />
                 ))}
               </section>
-              <SkippedFiles skipped={result.skipped} />
+              <SkippedFiles skipped={[...(result.out_of_scope ?? []), ...(result.skipped ?? [])]} />
             </>
           ) : (
             <>

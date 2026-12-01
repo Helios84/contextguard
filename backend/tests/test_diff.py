@@ -475,7 +475,7 @@ def test_api_wants_exactly_one_of_snippet_or_diff(diff_env: Env, body: dict[str,
     res = post(diff_env, body)
     assert res.status_code == 422
     assert res.json() == {
-        "detail": "The request is not valid: Send exactly one of snippet or diff.",
+        "detail": "The request is not valid: Send exactly one of snippet, diff or pr_number.",
         "code": "invalid_request",
     }
     assert diff_env.client.calls == []

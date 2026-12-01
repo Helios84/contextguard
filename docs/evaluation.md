@@ -134,7 +134,10 @@ python -m eval.audit worksheet --results eval/results/<stamp>.json
 #   fill in a verdict for every item of eval/audits/<stamp>.json
 python -m eval.audit summary --results eval/results/<stamp>.json
 python -m eval.export_web --results eval/results/<stamp>.json --audit eval/results/<stamp>_audited.json
+python -m eval.export_demo --results eval/results/<stamp>.json   # the web app's mock-mode data
 ```
+
+The last command writes `web/src/data/demo.json`: the saved answers of four cases from the first full run, which the hosted demo replays. It rebuilds each case's prompt and stops unless the SHA-256 matches the one the run recorded, and it stores evidence paths and lines but never the project's code.
 
 - `--dry-run` builds every prompt, retrieval included, and prints a cost estimate without calling the model.
 - `--max-cost` stops the run when the cost of the real token usage reaches that many dollars.

@@ -1,9 +1,9 @@
-// The project rules ContextGuard checks. Mock mode: each rule has an on/off
-// switch. Live mode: the real rules from the backend; every check uses all of them.
+// The project rules ContextGuard checks: the real rules.json of the repository,
+// from the backend in live mode and from the saved demo run in mock mode.
+// Every check uses all of them.
 import { TriangleAlert } from 'lucide-react';
 import { START_COMMAND } from '../api/backend.js';
 import EmptyState from '../components/EmptyState.jsx';
-import { RULES_SOURCE } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
 
 function LiveRules() {
@@ -78,40 +78,5 @@ function LiveRules() {
 }
 
 export default function Rules() {
-  const { rules, enabledRules, toggleRule, isLive } = useAppState();
-
-  if (isLive) return <LiveRules />;
-
-  return (
-    <div className="page">
-      <header className="page__header">
-        <h1>Rules</h1>
-        <p className="page__subtitle">
-          {enabledRules.length} of {rules.length} rules enabled. Only enabled rules are checked; everything else is not covered.
-        </p>
-      </header>
-
-      <ul className="panel rule-list">
-        {rules.map((rule) => (
-          <li key={rule.id} className={`rule ${rule.enabled ? '' : 'rule--off'}`}>
-            <span className="rule__id">{rule.id}</span>
-            <span className="rule__statement">{rule.statement}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={rule.enabled}
-              aria-label={`${rule.id} ${rule.statement}`}
-              className="switch"
-              onClick={() => toggleRule(rule.id)}
-            >
-              <span className="switch__thumb" />
-            </button>
-            <span className="rule__state" aria-hidden="true">{rule.enabled ? 'On' : 'Off'}</span>
-          </li>
-        ))}
-      </ul>
-
-      <p className="page__footnote">Source: {RULES_SOURCE}</p>
-    </div>
-  );
+  return <LiveRules />;
 }

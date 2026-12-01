@@ -1,5 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { DEMO_PULL_REQUESTS } from '../api/demoBackend.js';
+import DEMO from '../data/demo.json';
 import EVALUATION from '../data/evaluation.json';
 import { goTo, renderApp } from './renderApp.jsx';
 
@@ -25,10 +27,11 @@ describe('every screen renders', () => {
 });
 
 describe('New check', () => {
-  it('shows the indexed badge with the rule count', () => {
+  it('shows the real repository of the saved run and its rule count', () => {
     renderApp('/');
-    expect(screen.getByText('Repository indexed · 5 rules loaded')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'demo-org/invoice-service — main' })).toBeTruthy();
+    expect(screen.getByText(`Demo · saved results · ${DEMO.health.rules_checked} rules`)).toBeTruthy();
+    expect(screen.getByRole('option', { name: DEMO.health.repo_label })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toContain('polarsource/polar @ 6a6202a');
   });
 
   it('asks for code when the input is empty', () => {
@@ -39,36 +42,41 @@ describe('New check', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'New check' })).toBeTruthy();
   });
 
-  it('explains that pull request selection comes later', () => {
+  it('the pull request tab says it is available in live mode, and shows nothing invented', () => {
     renderApp('/');
-    fireEvent.click(screen.getByRole('tab', { name: 'Pick pull request' }));
-    fireEvent.click(screen.getByRole('button', { name: /#418/ }));
-    expect(screen.getByRole('alert').textContent).toContain('arrives in a later phase');
-  });
-
-  it('blocks the check and explains indexing when the repository is not indexed', () => {
-    renderApp('/');
-    fireEvent.click(screen.getByLabelText('Simulate: repository not indexed'));
-    expect(screen.getByText('Repository not indexed · 5 rules loaded')).toBeTruthy();
+    const tab = screen.getByRole('tab', { name: /Pick pull request/ });
+    expect(tab.textContent).toContain('Live mode');
+    fireEvent.click(tab);
+    expect(screen.getByTestId('pr-demo').textContent).toBe(DEMO_PULL_REQUESTS);
+    expect(screen.queryAllByTestId('pr-row')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    expect(screen.getByRole('alert').textContent).toContain('not indexed yet');
-    expect(screen.getByRole('heading', { level: 1, name: 'New check' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('available in live mode only');
+  });
+});
+
+describe('Rules', () => {
+  it('lists the real rules of rules.json, all of them checked', () => {
+    renderApp('/rules');
+    const rules = DEMO.rules.rules;
+    expect(screen.getByText(`${rules.length} rules from ${DEMO.rules.repo_label}`, { exact: false })).toBeTruthy();
+    for (const rule of rules) expect(screen.getByText(rule.title)).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 });
 
 describe('Results without a check', () => {
-  it('invites the user to run a check', () => {
+  it('offers the latest saved check, or a new one', () => {
     renderApp('/results');
-    expect(screen.getByText('No check yet')).toBeTruthy();
+    expect(screen.getByText('No check open')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go to New check' }));
     expect(screen.getByRole('heading', { level: 1, name: 'New check' })).toBeTruthy();
   });
 });
 
 describe('History', () => {
-  it('shows the mock entries and the empty state after clearing', () => {
+  it('shows the saved demo checks and the empty state after clearing', () => {
     renderApp('/history');
-    expect(screen.getAllByTestId('history-row')).toHaveLength(3);
+    expect(screen.getAllByTestId('history-row')).toHaveLength(DEMO.samples.length);
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(screen.getByText('Run your first check to see it here')).toBeTruthy();
     expect(screen.queryAllByTestId('history-row')).toHaveLength(0);

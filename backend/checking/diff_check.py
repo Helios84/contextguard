@@ -24,6 +24,7 @@ There are no loops over the model, no tools and no retries.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -175,8 +176,10 @@ def run_diff_check(
     head_reader: HeadReader = read_git_head,
     log_path: Path | None = CHECK_LOG,
     check_id: str | None = None,
+    log_extra: Mapping[str, str | int] | None = None,
 ) -> DiffCheckResult:
-    """Check the added lines of one diff. retriever=None means retrieval is off."""
+    """Check the added lines of one diff. retriever=None means retrieval is off.
+    log_extra adds metadata to the log line, e.g. the pull request number."""
     timer = StepTimer()
     retrieval = retriever is not None
 
@@ -214,6 +217,8 @@ def run_diff_check(
                 error, check_id, found.candidates,
                 result.timings_ms.model_dump() if result is not None else timer.as_dict(),
             )
+            if log_extra:
+                entry |= dict(log_extra)
             write_log(log_path, entry)
 
     # 5. Model call.

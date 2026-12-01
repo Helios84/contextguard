@@ -1,6 +1,8 @@
 // Sidebar status: mock mode, or whether the local backend answers.
 import { START_COMMAND } from '../api/backend.js';
+import { DEMO_SOURCE } from '../api/demoBackend.js';
 import { useAppState } from '../state/AppState.jsx';
+import { formatDay } from '../utils/format.js';
 
 function Line({ tone, children, titleClass = '' }) {
   return (
@@ -18,6 +20,9 @@ export default function BackendStatus() {
     return (
       <div className="backend-status">
         <Line tone="demo">Demo · mock data</Line>
+        <p className="status__hint">
+          Saved results of a real run on {formatDay(DEMO_SOURCE.ran_at)}. Nothing is sent.
+        </p>
       </div>
     );
   }

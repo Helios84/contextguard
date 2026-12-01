@@ -1,7 +1,6 @@
 // Short names for a check in History and the sidebar: "Snippet · GiftCardService",
-// "Diff · src/gift_card/service.py", plus result tags such as "R1 ×1".
-import { FINDINGS } from '../data/mockData.js';
-
+// "Diff · src/gift_card/service.py", "Pull request · #12 Add a refund endpoint",
+// plus result tags such as "R1 ×1".
 const INPUT_NAMES = { snippet: 'Snippet', diff: 'Diff', pr: 'Pull request' };
 
 // The first class, else the first function, else the first non-empty line.
@@ -22,7 +21,10 @@ export function diffPaths(code) {
 
 export function checkTitle(entry) {
   const kind = INPUT_NAMES[entry.inputType] ?? 'Check';
-  if (entry.inputType === 'pr') return `${kind} · ${entry.summary}`;
+  if (entry.inputType === 'pr') {
+    const pr = entry.check?.pr;
+    return `${kind} · ${pr ? `#${pr.number} ${pr.title}` : entry.summary}`;
+  }
   if (entry.inputType === 'diff') {
     const live = entry.check?.result?.files?.map((file) => file.path);
     const paths = live?.length ? live : diffPaths(entry.check?.code);
@@ -33,14 +35,11 @@ export function checkTitle(entry) {
 
 // Rule ids of the findings of a History entry, or null when they are not known.
 function findingRules(entry) {
-  if (entry.check?.live) return entry.check.result?.findings?.map((finding) => finding.rule_id) ?? [];
-  if (entry.check?.findingIds) {
-    return entry.check.findingIds.map((id) => FINDINGS.find((finding) => finding.id === id)?.ruleId ?? '?');
-  }
+  if (entry.check?.result) return entry.check.result.findings?.map((finding) => finding.rule_id) ?? [];
   return null;
 }
 
-// ["R1 ×1", "R3 ×2"], or ["No confident finding"], or ["2 findings"] for old demo entries.
+// ["R1 ×1", "R3 ×2"], or ["No confident finding"], or ["2 findings"] when only a count is known.
 export function resultTags(entry) {
   const rules = findingRules(entry);
   if (rules === null) {

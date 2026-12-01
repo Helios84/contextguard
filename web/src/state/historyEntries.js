@@ -47,13 +47,16 @@ export function useOpenEntry() {
   );
 }
 
-// A check can be run again when its code was kept (a snippet or a diff).
+// A check can be run again when its input was kept: the code of a snippet or a
+// diff, or the number of a pull request.
 export function canRerun(check) {
-  return Boolean(check && typeof check.code === 'string' && (check.inputType === 'snippet' || check.inputType === 'diff'));
+  if (!check) return false;
+  if (check.inputType === 'pr') return Number.isInteger(check.pr?.number);
+  return typeof check.code === 'string' && (check.inputType === 'snippet' || check.inputType === 'diff');
 }
 
-// Re-run: New check opens on the right tab with the old code. Nothing is sent
-// until the user presses Run check.
+// Re-run: New check opens on the right tab with the old code, or with the same
+// pull request picked. Nothing is sent until the user presses Check.
 export function useRerun() {
   const navigate = useNavigate();
   const { prepareRerun } = useAppState();
