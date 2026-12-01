@@ -26,7 +26,8 @@ const TABS = [
   { id: 'pr', label: 'Pick pull request' },
 ];
 
-const PICK_FIRST = 'Pick a pull request from the list, then press Check under it.';
+const PICK_FIRST = 'Pick a pull request from the list, then press Run check.';
+const PR_NOTE = 'One model call. The checked files are sent to the Anthropic API.';
 const SENT_NOTE = {
   live: 'Snippets, diffs and pull request diffs are sent to the Anthropic API for checking.',
   mock: `Demo: nothing is sent. The results are saved from a real run on ${formatDay(DEMO_SOURCE.ran_at)}.`,
@@ -54,8 +55,10 @@ export default function NewCheck() {
   const navigate = useNavigate();
   const state = useAppState();
   const { inputMode, drafts, isLive, backend, liveRunning } = state;
-  // message: { tone: 'warning' | 'info', text, action? }
+  // message: { tone: 'warning' | 'info', text, action?, kind? }
   const [message, setMessage] = useState(null);
+  // The picked pull request once its preview says it can be checked (see PullRequestPicker).
+  const [readyPull, setReadyPull] = useState(null);
   // The hero buttons switch the tab, then bring the input into view.
   const [focusRequest, setFocusRequest] = useState(0);
   const panelRef = useRef(null);
@@ -78,6 +81,12 @@ export default function NewCheck() {
   // live mode) the hero is one line. The demo's saved checks do not count.
   const hasChecked = state.history.some((entry) => entry.check && !entry.saved);
   const running = liveRunning;
+  // On the pull request tab, a picked pull request that cannot be checked (still
+  // loading, nothing in scope, too large, or GitHub failed) disables Run check;
+  // its preview says why.
+  const prBlocked = isLive && inputMode === 'pr' && state.pickedPr != null && !readyPull;
+  // "Pick a pull request first" only while nothing is picked.
+  const shownMessage = message?.kind === 'pick' && state.pickedPr != null ? null : message;
 
   function changeTab(id) {
     state.setInputMode(id);
@@ -94,12 +103,6 @@ export default function NewCheck() {
     setMessage(null);
   }
 
-  function checkPull(pull) {
-    if (running) return;
-    const check = state.runCheck({ inputType: 'pr', pull });
-    navigate(checkPath(check.id));
-  }
-
   function runCheck() {
     if (running) return;
     if (isLive && backend.status !== 'connected') {
@@ -109,7 +112,15 @@ export default function NewCheck() {
         action: 'retry',
       });
     } else if (inputMode === 'pr') {
-      setMessage({ tone: 'info', text: isLive ? PICK_FIRST : 'Pull requests are available in live mode only.' });
+      if (!isLive) {
+        setMessage({ tone: 'info', text: 'Pull requests are available in live mode only.' });
+      } else if (state.pickedPr == null) {
+        setMessage({ tone: 'info', text: PICK_FIRST, kind: 'pick' });
+      } else if (readyPull) {
+        const check = state.runCheck({ inputType: 'pr', pull: readyPull });
+        navigate(checkPath(check.id));
+      }
+      // Picked but not checkable: nothing to do, the preview explains why.
     } else if (!code.trim()) {
       const what = inputMode === 'diff' ? 'a unified diff' : 'a code snippet';
       setMessage({ tone: 'warning', text: `Paste ${what} to check, or load a sample.` });
@@ -196,7 +207,7 @@ export default function NewCheck() {
         </div>
 
         {inputMode === 'pr' ? (
-          <PullRequestPicker onCheck={checkPull} />
+          <PullRequestPicker onReady={setReadyPull} />
         ) : (
           <div className="editor">
             <div className="editor__toolbar">
@@ -233,10 +244,10 @@ export default function NewCheck() {
           </div>
         )}
 
-        {message && (
-          <div className={`notice notice--${message.tone}`} role="alert">
-            <p>{message.text}</p>
-            {message.action === 'retry' && (
+        {shownMessage && (
+          <div className={`notice notice--${shownMessage.tone}`} role="alert">
+            <p>{shownMessage.text}</p>
+            {shownMessage.action === 'retry' && (
               <button
                 type="button"
                 className="button button--secondary"
@@ -252,11 +263,11 @@ export default function NewCheck() {
         )}
 
         <div className="panel__footer">
-          <span className="hint">
+          <span className="hint" data-testid="run-hint">
             {!isLive
               ? `Checks ${ruleCount} project rules. Demo: shows the saved result of a sample; nothing is sent. Other issues are not covered.`
               : inputMode === 'pr'
-                ? `Checks ${ruleCount} project rules on the added lines of the pull request’s in-scope Python files. Its diff is sent to the Anthropic API for checking. Other issues are not covered.`
+                ? `Checks ${ruleCount} project rules on the added lines of the pull request’s in-scope Python files. ${PR_NOTE} Other issues are not covered.`
                 : inputMode === 'diff'
                   ? `Checks ${ruleCount} project rules on the added lines of Python files. The diff is sent to the Anthropic API for checking. Other issues are not covered.`
                   : `Checks ${ruleCount} project rules. The snippet is sent to the Anthropic API for checking. Other issues are not covered.`}
@@ -265,7 +276,7 @@ export default function NewCheck() {
             type="button"
             className="button button--primary button--run"
             onClick={runCheck}
-            disabled={running}
+            disabled={running || prBlocked}
             aria-label="Run check"
             aria-keyshortcuts="Control+Enter Meta+Enter"
             title={`Run check (${SHORTCUT})`}

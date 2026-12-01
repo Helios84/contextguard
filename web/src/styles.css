@@ -586,7 +586,6 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .pr-preview__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .pr-preview__title { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .pr-preview__link, .pr-title__link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-.pr-preview__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .pr-files { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 .pr-files code { overflow-wrap: anywhere; }
 .pr-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 4px 0 0; font-weight: 600; }

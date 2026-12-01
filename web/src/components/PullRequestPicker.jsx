@@ -1,7 +1,8 @@
 // The "Pick pull request" tab. Live mode: the backend lists the repository's
 // recent pull requests from GitHub (read-only; the browser never calls GitHub),
 // with a search by number or title. Picking one shows the files a check will
-// cover and their size, then Check runs the usual diff check on them.
+// cover and their size; New check's Run check button (or Ctrl/Cmd+Enter) then
+// runs the usual diff check on them.
 // Mock mode has no saved pull request check, so it says the tab is available
 // in live mode instead of showing anything invented.
 import { ExternalLink, GitPullRequest } from 'lucide-react';
@@ -78,7 +79,7 @@ function PullRow({ pull, picked, onPick }) {
   );
 }
 
-function Preview({ preview, onCheck, running }) {
+function Preview({ preview }) {
   const { pull, files, out_of_scope: outOfScope, sizes, empty, too_large: tooLarge, scope } = preview;
   return (
     <section className="pr-preview" aria-label={`Pull request #${pull.number}`}>
@@ -132,26 +133,24 @@ function Preview({ preview, onCheck, running }) {
           Nothing to check: this pull request adds no lines to Python files inside {scope.join(', ')} (tests and
           migrations are left out). No model call is made.
         </Notice>
-      ) : tooLarge ? (
-        <Notice tone="warning">
-          Too large to check in one call: the checked part has {formatCount(sizes.lines)} lines and{' '}
-          {formatCount(sizes.bytes)} bytes; the limit is {formatCount(sizes.limit_lines)} lines and{' '}
-          {formatCount(sizes.limit_bytes)} bytes.
-        </Notice>
       ) : (
-        <div className="pr-preview__actions">
-          <button type="button" className="button button--primary" onClick={() => onCheck(pull)} disabled={running}>
-            Check
-          </button>
-          <span className="hint">One model call. The checked files are sent to the Anthropic API.</span>
-        </div>
+        tooLarge && (
+          <Notice tone="warning">
+            Too large to check in one call: the checked part has {formatCount(sizes.lines)} lines and{' '}
+            {formatCount(sizes.bytes)} bytes; the limit is {formatCount(sizes.limit_lines)} lines and{' '}
+            {formatCount(sizes.limit_bytes)} bytes.
+          </Notice>
+        )
       )}
     </section>
   );
 }
 
-export default function PullRequestPicker({ onCheck }) {
-  const { api, isLive, backend, selectedRepo, pickedPr, setPickedPr, liveRunning } = useAppState();
+// onReady(pull | null): the picked pull request once its preview shows it can be
+// checked (loaded, with in-scope lines, within the size limit), else null. New
+// check's Run check button then runs it.
+export default function PullRequestPicker({ onReady }) {
+  const { api, isLive, backend, selectedRepo, pickedPr, setPickedPr } = useAppState();
   const [list, setList] = useState({ status: 'idle', data: null, error: null });
   const [preview, setPreview] = useState({ status: 'idle', number: null, data: null, error: null });
   const [query, setQuery] = useState('');
@@ -187,6 +186,18 @@ export default function PullRequestPicker({ onCheck }) {
   useEffect(() => {
     if (connected && pickedPr != null && preview.number !== pickedPr) loadPreview(pickedPr);
   }, [connected, pickedPr, preview.number, loadPreview]);
+
+  const ready =
+    preview.status === 'done' && preview.number === pickedPr && !preview.data.empty && !preview.data.too_large
+      ? preview.data.pull
+      : null;
+
+  useEffect(() => {
+    onReady?.(ready);
+  }, [ready, onReady]);
+
+  // Leaving the tab forgets the ready pull request; the preview reloads on return.
+  useEffect(() => () => onReady?.(null), [onReady]);
 
   const shown = useMemo(() => (list.data?.pulls ?? []).filter((pull) => matches(pull, query)), [list.data, query]);
 
@@ -247,7 +258,7 @@ export default function PullRequestPicker({ onCheck }) {
           {githubProblem(preview.error)}
         </Notice>
       )}
-      {preview.status === 'done' && <Preview preview={preview.data} onCheck={onCheck} running={liveRunning} />}
+      {preview.status === 'done' && <Preview preview={preview.data} />}
     </div>
   );
 }

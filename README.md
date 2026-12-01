@@ -141,7 +141,7 @@ Open http://localhost:5173 and use the Paste snippet, Paste diff or Pick pull re
 
 ## Pull request checks
 
-The Pick pull request tab lists the recent pull requests of the configured GitHub repository (open and recently closed, newest first, 20 at most), with a search by number or title. Picking one shows the files a check will cover and their size; Check then runs the same diff check as a pasted diff. Retrieval, the prompt and validation are unchanged.
+The Pick pull request tab lists the recent pull requests of the configured GitHub repository (open and recently closed, newest first, 20 at most), with a search by number or title. Picking one shows the files a check will cover and their size; Run check (or Ctrl+Enter) then runs the same diff check as a pasted diff. Retrieval, the prompt and validation are unchanged.
 
 - **Read-only, through the backend.** The backend sends GET requests to the GitHub REST API: one for the list, and for a picked pull request one for its details and one for its diff (`Accept: application/vnd.github.diff`). The browser never calls GitHub. Answers are cached in memory for 3 minutes, there are no retries, and redirects are not followed. Only the repository named by `url` in `repos/<name>/config.json` can be read; any other `repo` is refused with 422.
 - **Scope.** Only Python files inside the indexed scope (`include` and `exclude` in `config.json`: `server/polar/`, without tests and migrations) are checked. Deleted, binary and other files are listed as not checked. If no in-scope Python file gains a line, the check stops with no model call. If the in-scope part is over 400 lines or 20,000 bytes, it stops with 413 and the sizes.
@@ -198,7 +198,7 @@ python -m eval.export_web --results eval/results/<stamp>.json
 
 ```
 python -m pytest backend    # 310 passed, 1 skipped
-cd web && npm test          # 104 passed
+cd web && npm test          # 105 passed
 ```
 
 The backend tests use fake models, a fake GitHub and tiny fake repositories, so they need no API key, no network, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.

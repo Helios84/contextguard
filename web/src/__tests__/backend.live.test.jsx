@@ -1,7 +1,7 @@
 // Live mode (VITE_BACKEND_MODE=live, set by the "live" test project in
 // vite.config.js). fetch is replaced by a fake backend with fictional data,
 // so no request leaves the test.
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_LIVE } from '../api/backend.js';
 import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
@@ -1118,6 +1118,17 @@ async function openPullRequests() {
   fireEvent.click(screen.getByRole('tab', { name: 'Pick pull request' }));
 }
 
+const runCheckButton = () => screen.getByRole('button', { name: 'Run check' });
+
+// Picks a pull request from the list and waits for its preview, and, for one that
+// can be checked, until Run check is on (the preview reports it right after it renders).
+async function pickPull(index, number, { checkable = true } = {}) {
+  fireEvent.click(within((await screen.findAllByTestId('pr-row'))[index]).getByRole('button'));
+  const preview = await screen.findByRole('region', { name: `Pull request #${number}` });
+  if (checkable) await waitFor(() => expect(runCheckButton().disabled).toBe(false));
+  return preview;
+}
+
 describe('live mode: Pick pull request', () => {
   it('lists pull requests, searches by number or title, and checks the picked one', async () => {
     const fetchMock = fakeBackend({ check: () => reply(prResult()) });
@@ -1143,8 +1154,16 @@ describe('live mode: Pick pull request', () => {
     expect(screen.getByText('No pull request matches “nothing like this”.')).toBeTruthy();
     fireEvent.change(search, { target: { value: '' } });
 
-    fireEvent.click(within(screen.getAllByTestId('pr-row')[0]).getByRole('button'));
-    const preview = await screen.findByRole('region', { name: 'Pull request #12' });
+    // One button for the tab: Run check. With nothing picked it says what to do.
+    expect(screen.getByTestId('run-hint').textContent).toContain(
+      'One model call. The checked files are sent to the Anthropic API.',
+    );
+    fireEvent.click(runCheckButton());
+    expect(screen.getByRole('alert').textContent).toBe('Pick a pull request from the list, then press Run check.');
+
+    const preview = await pickPull(0, 12);
+    expect(screen.queryByText('Pick a pull request from the list, then press Run check.')).toBeNull();
+    expect(within(preview).queryByRole('button')).toBeNull(); // no second check button in the card
     expect(within(preview).getByTestId('pr-files').textContent).toContain(SERVICE_PATH);
     expect(within(preview).getByTestId('pr-sizes').textContent).toBe(
       '20 of 400 lines · 700 of 20,000 bytes · 4 added lines',
@@ -1153,7 +1172,8 @@ describe('live mode: Pick pull request', () => {
     expect(within(preview).getByTestId('base-mismatch').textContent).toBe(BASE_NOTE);
     expect(calls(fetchMock, '/api/check')).toEqual([]);
 
-    fireEvent.click(within(preview).getByRole('button', { name: 'Check' }));
+    expect(runCheckButton().disabled).toBe(false);
+    fireEvent.click(runCheckButton());
     expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', pr_number: 12, retrieval: true }]);
     const title = await screen.findByTestId('pr-title');
     expect(title.textContent).toContain('PR #12: Add gift card lookup');
@@ -1214,7 +1234,7 @@ describe('live mode: Pick pull request', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('GitHub is not reachable from the backend right now.');
   });
 
-  it('offers no Check for an empty in-scope diff or one that is too large', async () => {
+  it('keeps Run check off for an empty in-scope diff or one that is too large', async () => {
     const tooLarge = { files: 3, lines: 900, bytes: 41000, added_lines: 700, limit_lines: 400, limit_bytes: 20000 };
     const fetchMock = fakeBackend({
       pull: (number) =>
@@ -1225,19 +1245,26 @@ describe('live mode: Pick pull request', () => {
         ),
     });
     await openPullRequests();
-    const rows = await screen.findAllByTestId('pr-row');
-    fireEvent.click(within(rows[0]).getByRole('button'));
-    const empty = await screen.findByRole('region', { name: 'Pull request #12' });
+    const empty = await pickPull(0, 12, { checkable: false });
     expect(within(empty).getByRole('alert').textContent).toContain('Nothing to check');
-    expect(within(empty).queryByRole('button', { name: 'Check' })).toBeNull();
+    expect(runCheckButton().disabled).toBe(true);
+    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'Enter', ctrlKey: true });
 
-    fireEvent.click(within(screen.getAllByTestId('pr-row')[1]).getByRole('button'));
-    const large = await screen.findByRole('region', { name: 'Pull request #13' });
+    const large = await pickPull(1, 13, { checkable: false });
     expect(within(large).getByRole('alert').textContent).toContain(
       'Too large to check in one call: the checked part has 900 lines and 41,000 bytes; the limit is 400 lines and 20,000 bytes.',
     );
-    expect(within(large).queryByRole('button', { name: 'Check' })).toBeNull();
+    expect(runCheckButton().disabled).toBe(true);
     expect(calls(fetchMock, '/api/check')).toEqual([]);
+  });
+
+  it('Ctrl+Enter runs the check of the picked pull request', async () => {
+    const fetchMock = fakeBackend({ check: () => reply(prResult()) });
+    await openPullRequests();
+    await pickPull(0, 12);
+    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'Enter', ctrlKey: true });
+    expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', pr_number: 12, retrieval: true }]);
+    expect((await screen.findByTestId('pr-title')).textContent).toContain('PR #12: Add gift card lookup');
   });
 
   it('a pull request check stopped by the GitHub rate limit says when it resets', async () => {
@@ -1246,9 +1273,8 @@ describe('live mode: Pick pull request', () => {
       check: () => reply({ detail: 'The GitHub rate limit is used up.', code: 'github_rate_limited', reset_at: reset }, 429),
     });
     await openPullRequests();
-    fireEvent.click(within((await screen.findAllByTestId('pr-row'))[0]).getByRole('button'));
-    const preview = await screen.findByRole('region', { name: 'Pull request #12' });
-    fireEvent.click(within(preview).getByRole('button', { name: 'Check' }));
+    await pickPull(0, 12);
+    fireEvent.click(runCheckButton());
     expect((await screen.findByRole('alert')).textContent).toBe('The GitHub rate limit is used up.');
     expect(screen.getByTestId('rate-limit-reset').textContent).toBe(
       `The GitHub rate limit resets at ${formatTime(new Date(reset))}.`,
