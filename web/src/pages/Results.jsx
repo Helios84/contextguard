@@ -2,7 +2,8 @@
 // analyzing, error, plus an invitation when no check has been run yet.
 // A real check from the backend is shown by LiveResults instead.
 import { ScanLine, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import Badge from '../components/Badge.jsx';
 import CodePanel from '../components/CodePanel.jsx';
 import DemoControls from '../components/DemoControls.jsx';
@@ -10,6 +11,7 @@ import EmptyState from '../components/EmptyState.jsx';
 import FindingCard from '../components/FindingCard.jsx';
 import { DIFF_FILE, FINDINGS, INPUT_TYPE_LABELS, REPOSITORIES } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
+import { useOpenEntry } from '../state/historyEntries.js';
 import LiveResults from './LiveResults.jsx';
 import { formatTime, pluralize } from '../utils/format.js';
 
@@ -22,29 +24,69 @@ const VIEWS = [
 
 export default function Results() {
   const navigate = useNavigate();
-  const { currentCheck: check, resultsView, showResultsView, enabledRules, decisions, decide, notify, isLive } =
-    useAppState();
+  const { checkId } = useParams();
+  const state = useAppState();
+  const { currentCheck, history, openCheck, resultsView, showResultsView, enabledRules, decisions, decide, notify, isLive } =
+    state;
   const ruleCount = enabledRules.length;
+  const openEntry = useOpenEntry();
+
+  // /results/<id> opens that check from History; /results shows the current one.
+  const check = checkId
+    ? currentCheck?.id === checkId
+      ? currentCheck
+      : (history.find((entry) => entry.id === checkId)?.check ?? null)
+    : currentCheck;
+
+  useEffect(() => {
+    if (check && check.id !== currentCheck?.id) openCheck(check);
+  }, [check, currentCheck, openCheck]);
 
   if (check?.live) return <LiveResults check={check} />;
 
   if (!check) {
+    const latest = history.find((entry) => entry.check);
     return (
       <div className="page">
         <header className="page__header">
           <h1>Results</h1>
         </header>
-        <EmptyState
-          title="No check yet"
-          icon={<ScanLine size={28} aria-hidden="true" />}
-          action={
-            <button type="button" className="button button--primary" onClick={() => navigate('/')}>
-              Go to New check
-            </button>
-          }
-        >
-          <p>Run a check to see where your code differs from this project’s rules, with examples from the repository.</p>
-        </EmptyState>
+        {checkId ? (
+          <EmptyState
+            title="This check is not in this browser"
+            icon={<ScanLine size={28} aria-hidden="true" />}
+            action={
+              <button type="button" className="button button--primary" onClick={() => navigate('/history')}>
+                Go to History
+              </button>
+            }
+          >
+            <p>Checks are kept only in the browser that ran them. This one may have been cleared, or the link comes from another browser.</p>
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title={latest ? 'No check open' : 'No check yet'}
+            icon={<ScanLine size={28} aria-hidden="true" />}
+            action={
+              <div className="button-row button-row--center">
+                {latest && (
+                  <button type="button" className="button button--primary" onClick={() => openEntry(latest)}>
+                    Open latest check
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`button ${latest ? 'button--secondary' : 'button--primary'}`}
+                  onClick={() => navigate('/')}
+                >
+                  Go to New check
+                </button>
+              </div>
+            }
+          >
+            <p>Run a check to see where your code differs from this project’s rules, with examples from the repository.</p>
+          </EmptyState>
+        )}
       </div>
     );
   }

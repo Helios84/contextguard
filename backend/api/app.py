@@ -4,12 +4,17 @@
     GET  /api/repos       repositories under repos/
     GET  /api/rules       rules of one repository (?repo=, default the first)
     POST /api/check       check one snippet or one diff: one model call, validated findings
-    POST /api/decisions   a reviewer's accept / dismiss on one finding
+    POST /api/decisions   a reviewer's accept / dismiss on one finding, or an undo of it
 
 Everything is loaded once (see services.py) and passed in, so tests can use
 a fake model client and a tiny fictional repository. Error responses are
 {"detail": "<one safe line>", "code": "<kind>"}; they never repeat the
 submitted code, never hold a stack trace, and never hold the key.
+
+Every app has a random session id, returned by /api/health and with every
+check. Decisions can only be saved for checks run in the same session, so
+the interface compares the two ids to tell a check restored from an earlier
+backend session, instead of sending a decision that would fail.
 """
 
 from __future__ import annotations
@@ -101,14 +106,16 @@ class CheckRegistry:
             return self._items.get(check_id)
 
 
-def check_response(result: CheckResult, check_id: str) -> dict[str, Any]:
-    """The --json result plus check_id, and, on every evidence item, the block it cites.
+def check_response(result: CheckResult, check_id: str, session: str) -> dict[str, Any]:
+    """The --json result plus check_id, the backend session, and, on every evidence
+    item, the block it cites.
 
     The block (path, start_line, end_line, lines) lets the interface show the
     cited code with its line numbers without reading the target repository.
+    evidence_filtered lists the retrieved candidates the quality filter left
+    out: paths, lines, names and the rules they match, never their code.
     """
     data = as_dict(result)
-    data.pop("evidence_filtered")  # logged and in --json; the API response shape is unchanged
     blocks = {b.evidence_id: b for b in result.evidence}
     for finding in data["findings"]:
         for item in finding["evidence"]:
@@ -119,7 +126,7 @@ def check_response(result: CheckResult, check_id: str) -> dict[str, Any]:
                 "end_line": block.end_line,
                 "lines": block.lines,
             }
-    return {"check_id": check_id, **data}
+    return {"check_id": check_id, "backend_session": session, **data}
 
 
 def _rule_json(rule: Any) -> dict[str, Any]:
@@ -151,6 +158,7 @@ def create_app(services: Services) -> FastAPI:
     )
     app.add_middleware(SafetyMiddleware, max_body_bytes=MAX_BODY_BYTES)
     checks = CheckRegistry()
+    session = uuid.uuid4().hex  # changes on every backend start
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -189,12 +197,14 @@ def create_app(services: Services) -> FastAPI:
             "status": "ok",
             "repo": config.name,
             "repo_label": config.label,
+            "repo_url": config.url,
             "rules_checked": len(service.repository.rules.rules),
             "index_ready": service.index_ready,
             "index_chunks": service.searcher.chunk_count if service.searcher else None,
             "pinned_commit": config.pinned_commit,
             "model": services.model_name,
             "limits": {"snippet_bytes": MAX_SNIPPET_BYTES, "snippet_lines": MAX_SNIPPET_LINES},
+            "session": session,
         }
 
     @app.get("/api/repos")
@@ -258,7 +268,7 @@ def create_app(services: Services) -> FastAPI:
             status = STATUS_BY_REASON.get(exc.reason, MODEL_FAILURE_STATUS)
             raise ApiError(status, redact(str(exc), services.settings), exc.reason) from None
         checks.add(check_id, _CheckRecord(service.name, [f.rule_id for f in result.findings]))
-        return check_response(result, check_id)
+        return check_response(result, check_id, session)
 
     @app.post("/api/decisions")
     def decisions(body: DecisionRequest) -> dict[str, Any]:

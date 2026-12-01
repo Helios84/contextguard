@@ -27,7 +27,9 @@ describe('mock mode (the default, and the Vercel site)', () => {
 
   it('never calls the backend while using every screen', async () => {
     renderApp('/');
-    expect(screen.getByText('Demo · mock data')).toBeTruthy();
+    // The honest badge in the top bar (the sidebar status says the same).
+    expect(within(screen.getByRole('banner')).getByText('Demo · mock data')).toBeTruthy();
+    expect(screen.queryByText('Prototype')).toBeNull();
 
     await runSampleCheck();
     const card = screen.getAllByRole('article')[0];

@@ -465,6 +465,19 @@ def test_incomplete_answer_is_an_error(
     assert len(client.calls) == 1  # no retry
     entry = json.loads((tmp_path / "logs" / "checks.jsonl").read_text(encoding="utf-8"))
     assert entry["status"] == "error" and message in entry["error"]
+    # The times up to the failed call are logged; validation never ran.
+    assert entry["timings_ms"]["validation"] == 0
+    assert entry["timings_ms"]["total"] >= entry["timings_ms"]["model"] >= 0
+
+
+def test_steps_are_timed_in_the_result_and_the_text_output(repo: Repository, tmp_path: Path) -> None:
+    result = run(repo, FakeClient(response([good_finding()])), tmp_path)
+    t = result.timings_ms
+    assert t.total >= max(t.input, t.retrieval, t.filter, t.references, t.prompt, t.model, t.validation)
+    assert result.retrieval_candidates == 1  # the fake retriever returns one hit
+    text = format_text(result)
+    assert "Model time:" in text and "Total:" in text and "Latency" not in text
+    assert "Steps (ms): input" in text
 
 
 def test_answer_that_is_not_json_is_an_error(repo: Repository, tmp_path: Path) -> None:

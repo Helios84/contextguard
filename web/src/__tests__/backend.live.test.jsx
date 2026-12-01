@@ -6,22 +6,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_LIVE } from '../api/backend.js';
 import { LIVE_SAMPLE_DIFF, LIVE_SAMPLE_SNIPPET } from '../data/liveSample.js';
 import { LIVE_DIFF_SAMPLES, LIVE_SNIPPET_SAMPLES } from '../data/liveSamples.js';
+import { STALE_MESSAGE } from '../components/LiveFindingCard.jsx';
 import { STORAGE_KEY } from '../state/liveHistoryStore.js';
 import { goTo, renderApp } from './renderApp.jsx';
 
 const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
+const SESSION = 'a'.repeat(32);
+const REPO_URL = 'https://github.com/example/shop';
 
 const HEALTH = {
   status: 'ok',
   repo: 'shop',
   repo_label: 'example/shop — main',
+  repo_url: REPO_URL,
   rules_checked: 5,
   index_ready: true,
   index_chunks: 1200,
   pinned_commit: COMMIT,
   model: 'claude-test-model',
   limits: { snippet_bytes: 20000, snippet_lines: 400 },
+  session: SESSION,
 };
+
+const TIMINGS = { input: 31, retrieval: 48, filter: 1, references: 3, prompt: 2, model: 8200, validation: 0, total: 8290 };
 
 const RULES = {
   repo: 'shop',
@@ -71,10 +78,12 @@ function finding(ruleId, ruleName, start, end) {
 function checkResult(findings) {
   return {
     check_id: 'f'.repeat(32),
+    backend_session: SESSION,
     header: 'Checked against 5 project rules (R1, R2, R3, R4, R5) of example/shop — main',
     message: findings.length ? `${findings.length} finding.` : 'No confident finding.',
     repo: 'shop',
     repo_label: 'example/shop — main',
+    repo_url: REPO_URL,
     pinned_commit: COMMIT,
     model: 'claude-test-model',
     retrieval: true,
@@ -84,12 +93,23 @@ function checkResult(findings) {
     findings,
     dropped: [],
     evidence: [
-      { evidence_id: 'E1', source: 'reference', path: 'shop/coupon/service.py', start_line: 70, end_line: 90, lines: BLOCK_LINES },
-      { evidence_id: 'E2', source: 'retrieved', path: 'shop/order/service.py', start_line: 40, end_line: 42, lines: ['a', 'b', 'c'] },
+      { evidence_id: 'E1', source: 'reference', path: 'shop/coupon/service.py', start_line: 70, end_line: 90, lines: BLOCK_LINES, rule_ids: ['R1'] },
+      {
+        evidence_id: 'E2', source: 'retrieved', path: 'shop/order/service.py', start_line: 40, end_line: 42,
+        lines: ['a', 'b', 'c'], rule_ids: [], name: 'list_orders', kind: 'method', rank: 2, score: 0.81,
+      },
     ],
+    evidence_filtered: [
+      {
+        path: 'shop/legacy/service.py', start_line: 4, end_line: 9, name: 'find_coupon', kind: 'method',
+        rank: 1, score: 0.9, matches: [{ rule_id: 'R1', line: 5 }],
+      },
+    ],
+    retrieval_candidates: 30,
     prompt_sha256: '0'.repeat(64),
     latency_ms: 8200,
     usage: { input_tokens: 9000, output_tokens: 400 },
+    timings_ms: TIMINGS,
   };
 }
 
@@ -100,9 +120,9 @@ function reply(data, status = 200) {
 }
 
 // A fake backend. `check` and `decisions` answer the two POSTs (a value or a function).
-function fakeBackend({ check = ONE_FINDING, decisions = { status: 'saved' } } = {}) {
+function fakeBackend({ check = ONE_FINDING, decisions = { status: 'saved' }, health = HEALTH } = {}) {
   const fetchMock = vi.fn((url, options) => {
-    if (url.startsWith('/api/health')) return reply(HEALTH);
+    if (url.startsWith('/api/health')) return reply(health);
     if (url === '/api/repos') return reply({ repos: [{ name: 'shop', label: 'example/shop — main' }] });
     if (url.startsWith('/api/rules')) return reply(RULES);
     if (url === '/api/check') return typeof check === 'function' ? check(options) : reply(check);
@@ -175,7 +195,7 @@ describe('live mode', () => {
     goTo('Results');
 
     await act(async () => answer({ ok: true, status: 200, json: () => Promise.resolve(ONE_FINDING) }));
-    expect(await screen.findByText('Checked against 5 project rules · 1 finding · 8.2 s')).toBeTruthy();
+    expect(await screen.findByText('1 violation · R1')).toBeTruthy();
     expect(screen.queryByText(/No problems found/)).toBeNull();
 
     const card = screen.getByRole('article', { name: 'Finding at Lines 9–12' });
@@ -189,17 +209,18 @@ describe('live mode', () => {
     expect(marked).toEqual(['9', '10', '11', '12']);
 
     // Evidence card: path and lines, the cited line highlighted, with context.
-    expect(within(card).getByText('shop/coupon/service.py:76-76')).toBeTruthy();
-    expect(within(card).getByText('Reference example · cited line 76')).toBeTruthy();
+    expect(within(card).getByText('shop/coupon/service.py:76')).toBeTruthy();
+    expect(within(card).getByText('Reference example (rules.json) · cited line 76')).toBeTruthy();
     const evidencePanel = within(card).getByText(/shop\/coupon\/service\.py · lines 74–78/).closest('figure');
     const cited = [...evidencePanel.querySelectorAll('.code-line--cited')].map((el) => el.dataset.line);
     expect(cited).toEqual(['76']);
     expect(evidencePanel.textContent).toContain('repository = CouponRepository.from_session(session)');
 
-    const details = screen.getByRole('contentinfo', { name: 'Check details' });
-    for (const text of ['Model: claude-test-model', 'Commit: abc1234', 'Retrieval: on (1 similar chunk)', 'Latency: 8.2 s']) {
-      expect(details.textContent).toContain(text);
-    }
+    // Model time is never shown as the total.
+    const summary = screen.getByRole('region', { name: 'Check summary' });
+    expect(summary.textContent).toContain('Total time8.3 s');
+    expect(summary.textContent).toContain('Model time8.2 s');
+    expect(screen.queryByText(/Latency/)).toBeNull();
     goTo('New check');
     expect(screen.getByRole('button', { name: 'Run check' }).disabled).toBe(false);
   });
@@ -209,9 +230,16 @@ describe('live mode', () => {
     await renderConnected();
     fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
     expect(await screen.findByText('No confident finding.')).toBeTruthy();
-    expect(screen.getByText('Checked against 5 project rules · 0 findings · 8.2 s')).toBeTruthy();
+    const summary = screen.getByRole('region', { name: 'Check summary' });
+    expect(within(summary).getByText('No confident finding')).toBeTruthy();
+    expect(summary.textContent).toContain('5 of 5 rules checked');
     expect(screen.getByText('Checked against 5 project rules. Other issues are not covered.')).toBeTruthy();
     expect(screen.queryAllByRole('article')).toHaveLength(0);
+
+    // The verdict comes first; the checked code is below it, collapsed.
+    const full = screen.getByText(/^Show full snippet/).closest('details');
+    expect(full.open).toBe(false);
+    expect(summary.compareDocumentPosition(full) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows the backend message when the check fails', async () => {
@@ -258,14 +286,21 @@ describe('live mode', () => {
     expect(await within(first).findByText('Accepted')).toBeTruthy();
     expect(within(first).getByText('Saved to the decision log')).toBeTruthy();
 
+    // Dismiss offers preset reasons; "Other" opens a text field.
     fireEvent.click(within(second).getByRole('button', { name: 'Dismiss' }));
+    const reasons = within(second).getByRole('group', { name: 'Why dismiss this finding?' });
+    expect(within(reasons).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Known exception', 'Legacy code', 'Wrong rule', 'Other', 'Cancel',
+    ]);
+    fireEvent.click(within(reasons).getByRole('button', { name: 'Other' }));
     const confirm = within(second).getByRole('button', { name: 'Confirm dismiss' });
     expect(confirm.disabled).toBe(true);
     fireEvent.change(within(second).getByLabelText('Why dismiss this finding?'), {
       target: { value: 'Legacy module, known exception' },
     });
     fireEvent.click(confirm);
-    expect(await within(second).findByText('Dismissed')).toBeTruthy();
+    expect(await within(second).findByText('Dismissed: Legacy module, known exception')).toBeTruthy();
+    expect(second.className).toContain('finding--dismissed');
 
     expect(calls(fetchMock, '/api/decisions')).toEqual([
       { check_id: 'f'.repeat(32), finding_index: 0, decision: 'accept' },
@@ -274,7 +309,9 @@ describe('live mode', () => {
 
     goTo('History');
     const [row] = screen.getAllByTestId('history-row');
-    expect(row.textContent).toContain('from sqlalchemy import select');
+    expect(row.textContent).toContain('Snippet · GiftCardService');
+    expect(row.textContent).toContain('R1 ×1');
+    expect(row.textContent).toContain('R3 ×1');
     expect(within(row).getByTestId('accepted-count').textContent).toBe('1');
     expect(within(row).getByTestId('dismissed-count').textContent).toBe('1');
 
@@ -285,14 +322,43 @@ describe('live mode', () => {
   });
 
   it('keeps a finding open when the decision cannot be saved', async () => {
-    fakeBackend({ decisions: () => reply({ detail: 'Unknown check id.', code: 'unknown_check' }, 404) });
+    fakeBackend({ decisions: () => reply({ detail: 'The decision log is not writable.', code: 'unavailable' }, 503) });
     await renderConnected();
     fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
     const card = await screen.findByRole('article');
     fireEvent.click(within(card).getByRole('button', { name: 'Accept' }));
     expect(await within(card).findByRole('alert')).toBeTruthy();
-    expect(within(card).getByRole('alert').textContent).toContain('Unknown check id.');
+    expect(within(card).getByRole('alert').textContent).toContain('The decision log is not writable.');
     expect(within(card).getByRole('button', { name: 'Accept' })).toBeTruthy();
+  });
+
+  it('says the check is from an earlier backend session instead of failing with 404', async () => {
+    fakeBackend({ decisions: () => reply({ detail: 'Unknown check id.', code: 'unknown_check' }, 404) });
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const card = await screen.findByRole('article');
+    fireEvent.click(within(card).getByRole('button', { name: 'Accept' }));
+    expect(await within(card).findByText(STALE_MESSAGE)).toBeTruthy();
+    expect(within(card).queryByRole('alert')).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  });
+
+  it('can undo a decision; the undo is sent to the decision log too', async () => {
+    const fetchMock = fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const card = await screen.findByRole('article');
+    fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Known exception' }));
+    expect(await within(card).findByText('Dismissed: Known exception')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Undo' }));
+    expect(await within(card).findByRole('button', { name: 'Accept' })).toBeTruthy();
+    expect(card.className).not.toContain('finding--dismissed');
+    expect(calls(fetchMock, '/api/decisions')).toEqual([
+      { check_id: 'f'.repeat(32), finding_index: 0, decision: 'dismiss', reason: 'Known exception' },
+      { check_id: 'f'.repeat(32), finding_index: 0, decision: 'undo' },
+    ]);
   });
 
   it('labels only the pull request tab as demo data', async () => {
@@ -398,29 +464,30 @@ describe('live mode: Paste diff', () => {
     const fetchMock = fakeBackend({ check: DIFF_ONE_FINDING });
     await renderConnected();
     await runSampleDiff();
-    expect(await screen.findByText('Checked against 5 project rules · 1 finding · 8.2 s')).toBeTruthy();
+    expect(await screen.findByText('1 violation · R1')).toBeTruthy();
     expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', diff: LIVE_SAMPLE_DIFF, retrieval: true }]);
     expect(screen.getByText(/^Diff · 2 files checked · example\/shop — main/)).toBeTruthy();
     expect(screen.queryByText('These results are mock data, not a real check.')).toBeNull();
 
-    // The first file: its new path, both hunks, the added lines highlighted.
+    // The first file: its new path; the hunk with the finding is shown whole in the
+    // card, with a neutral "+" on added lines; the hunk without findings is collapsed.
     const service = screen.getByRole('region', { name: `File ${SERVICE_PATH}` });
     expect(within(service).getByRole('heading', { name: SERVICE_PATH })).toBeTruthy();
     expect(within(service).getByText('Modified · 9 added lines · 1 finding')).toBeTruthy();
-    const hunkPanel = within(service).getByText(`${SERVICE_PATH} · lines 11–23 of the new file`).closest('figure');
+    const card = within(service).getByRole('article', { name: `Finding at ${SERVICE_PATH} · Lines 16–19` });
+    expect(within(card).getByText(`Your diff · ${SERVICE_PATH} · lines 16–19`)).toBeTruthy();
+    const hunkPanel = within(card).getByText(`${SERVICE_PATH} · lines 11–23 of the new file`).closest('figure');
     expect(markedLines(hunkPanel, 'added')).toEqual([14, 15, 16, 17, 18, 19, 20]);
     expect(markedLines(hunkPanel, 'violation')).toEqual([16, 17, 18, 19]);
-    const importPanel = within(service).getByText(`${SERVICE_PATH} · lines 1–7 of the new file`).closest('figure');
+    expect(hunkPanel.querySelector('[data-line="14"] .code-line__sign').textContent).toBe('+');
+    expect(hunkPanel.textContent).toContain('statement = select(GiftCard).where(');
+    const importHunk = within(service).getByText(/^Lines 1–7 of the new file · no findings/).closest('details');
+    expect(importHunk.open).toBe(false);
+    const importPanel = within(importHunk).getByText(`${SERVICE_PATH} · lines 1–7 of the new file`).closest('figure');
     expect(markedLines(importPanel, 'added')).toEqual([3, 4]);
-
-    // The finding sits under its file, with new-file line numbers and evidence.
-    const card = within(service).getByRole('article', { name: `Finding at ${SERVICE_PATH} · Lines 16–19` });
-    expect(within(card).getByText('In your diff')).toBeTruthy();
-    const cardPanel = within(card).getByText(`${SERVICE_PATH} · lines 16–19 (new file)`).closest('figure');
-    expect(markedLines(cardPanel, 'violation')).toEqual([16, 17, 18, 19]);
-    expect(cardPanel.textContent).toContain('statement = select(GiftCard).where(');
-    expect(within(card).getByText('shop/coupon/service.py:76-76')).toBeTruthy();
-    expect(within(card).getByText('Reference example · cited line 76')).toBeTruthy();
+    expect(within(card).getByText('shop/coupon/service.py:76')).toBeTruthy();
+    expect(within(card).getByText('Reference example (rules.json) · cited line 76')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Colour key' }).textContent).toContain('Line added by the diff');
 
     // The second file has no finding; the skipped file is listed.
     const utils = screen.getByRole('region', { name: `File ${UTILS_PATH}` });
@@ -435,7 +502,7 @@ describe('live mode: Paste diff', () => {
     await renderConnected();
     await runSampleDiff();
     expect(await screen.findByText('No confident finding.')).toBeTruthy();
-    expect(screen.getByText('Checked against 5 project rules · 0 findings · 8.2 s')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Check summary' })).getByText('No confident finding')).toBeTruthy();
     expect(screen.getByText('Checked against 5 project rules. Other issues are not covered.')).toBeTruthy();
     expect(screen.getByRole('region', { name: `File ${SERVICE_PATH}` })).toBeTruthy();
     expect(screen.queryAllByRole('article')).toHaveLength(0);
@@ -540,7 +607,7 @@ describe('live mode: sample picker', () => {
     expect(editor.value).toBe(edited);
 
     fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    await screen.findByText('Checked against 5 project rules · 1 finding · 8.2 s');
+    await screen.findByText('1 violation · R1');
     expect(calls(fetchMock, '/api/check')).toEqual([{ repo: 'shop', snippet: edited, retrieval: true }]);
   });
 
@@ -602,19 +669,19 @@ async function reload(path = '/history') {
   await renderConnected(path);
 }
 
-async function runAndDismiss(reason = 'Legacy module, known exception') {
+async function runAndDismiss(reason = 'Legacy code') {
   fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
   const card = await screen.findByRole('article');
   fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }));
-  fireEvent.change(within(card).getByLabelText('Why dismiss this finding?'), { target: { value: reason } });
-  fireEvent.click(within(card).getByRole('button', { name: 'Confirm dismiss' }));
-  await within(card).findByText('Dismissed');
+  fireEvent.click(within(card).getByRole('button', { name: reason }));
+  await within(card).findByText(`Dismissed: ${reason}`);
 }
 
+// [accepted, dismissed] per History row; a tag is shown only when its count is not 0.
 function historyCounts() {
   return screen.getAllByTestId('history-row').map((row) => [
-    within(row).getByTestId('accepted-count').textContent,
-    within(row).getByTestId('dismissed-count').textContent,
+    within(row).queryByTestId('accepted-count')?.textContent ?? '0',
+    within(row).queryByTestId('dismissed-count')?.textContent ?? '0',
   ]);
 }
 
@@ -627,13 +694,12 @@ describe('live history in this browser', () => {
     await reload();
     expect(historyCounts()).toEqual([['0', '1']]);
     const [row] = screen.getAllByTestId('history-row');
-    expect(row.textContent).toContain('Snippet');
-    expect(row.textContent).toContain('from sqlalchemy import select');
+    expect(row.textContent).toContain('Snippet · GiftCardService');
 
     fireEvent.click(within(row).getByRole('button', { name: 'View' }));
     const card = screen.getByRole('article', { name: 'Finding at Lines 9–12' });
-    expect(within(card).getByText('Dismissed')).toBeTruthy();
-    expect(screen.getByText('Checked against 5 project rules · 1 finding · 8.2 s')).toBeTruthy();
+    expect(within(card).getByText('Dismissed: Legacy code')).toBeTruthy();
+    expect(screen.getByText('1 violation · R1')).toBeTruthy();
 
     goTo('Evaluation');
     expect(screen.getByTestId('session-dismissed').textContent).toBe('1');
@@ -707,5 +773,279 @@ describe('live history in this browser', () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+});
+
+// ---- Stage 8: results page, progress, history and the editor -------------------
+
+function stubClipboard() {
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  return writeText;
+}
+
+afterEach(() => {
+  delete navigator.clipboard;
+});
+
+describe('live mode: results page', () => {
+  it('puts a summary bar first: verdict, rules checked, both times, tokens, estimated cost, dropped', async () => {
+    fakeBackend({ check: { ...ONE_FINDING, model: 'claude-sonnet-5-5' } });
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const summary = await screen.findByRole('region', { name: 'Check summary' });
+    expect(within(summary).getByText('1 violation · R1')).toBeTruthy();
+    for (const text of [
+      '5 of 5 rules checked',
+      'Total time8.3 s',
+      'Model time8.2 s',
+      'Tokens in / out9,000 / 400',
+      // 9,000 × $2 + 400 × $10 per million tokens (the claude-sonnet-5 family price in prices.json)
+      'Cost≈ $0.0220 est.',
+      'Dropped by validation0',
+    ]) {
+      expect(summary.textContent).toContain(text);
+    }
+    // The summary bar comes before any finding; the old details footer is gone.
+    const card = screen.getByRole('article');
+    expect(summary.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('contentinfo', { name: 'Check details' })).toBeNull();
+  });
+
+  it('shows no cost when no price is known for the model', async () => {
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const summary = await screen.findByRole('region', { name: 'Check summary' });
+    expect(summary.textContent).toContain('Cost—');
+  });
+
+  it('offers Copy link and Re-run in the summary bar; Re-run sends nothing by itself', async () => {
+    const writeText = stubClipboard();
+    const fetchMock = fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const summary = await screen.findByRole('region', { name: 'Check summary' });
+
+    fireEvent.click(within(summary).getByRole('button', { name: 'Copy link' }));
+    await screen.findByRole('status');
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/results/check-1`);
+
+    fireEvent.click(within(summary).getByRole('button', { name: 'Re-run' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'New check' })).toBeTruthy();
+    expect(screen.getByLabelText('Code to check').value).toBe(LIVE_SAMPLE_SNIPPET);
+    expect(calls(fetchMock, '/api/check')).toHaveLength(1);
+  });
+
+  it('shows a finding as the rule, why, then your code next to how the project does it', async () => {
+    const writeText = stubClipboard();
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const card = await screen.findByRole('article', { name: 'Finding at Lines 9–12' });
+
+    expect(within(card).getByRole('heading', { level: 3 }).textContent).toBe('R1·Queries only in repository files');
+    expect(within(card).getByText('Why:')).toBeTruthy();
+    const yours = within(card).getByRole('region', { name: 'Your code' });
+    const theirs = within(card).getByRole('region', { name: 'How Shop does it' });
+    expect(within(yours).getByText('Your code · lines 9–12')).toBeTruthy();
+    expect(within(theirs).getByText('How Shop does it · shop/coupon/service.py:76')).toBeTruthy();
+    expect(markedLines(yours, 'violation')).toEqual([9, 10, 11, 12]);
+    expect(markedLines(theirs, 'cited')).toEqual([76]);
+    // The two sides sit in one grid: two columns from 1100 px (styles.css), one below.
+    expect(yours.parentElement).toBe(theirs.parentElement);
+    expect(yours.parentElement.className).toBe('finding__compare');
+
+    // The evidence path links to the file at the pinned commit; the app never fetches it.
+    const link = within(theirs).getByRole('link', { name: 'shop/coupon/service.py:76' });
+    expect(link.getAttribute('href')).toBe(`${REPO_URL}/blob/${COMMIT}/shop/coupon/service.py#L76`);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    fireEvent.click(within(theirs).getByRole('button', { name: 'Copy path shop/coupon/service.py' }));
+    expect(writeText).toHaveBeenCalledWith('shop/coupon/service.py');
+
+    // The full snippet is not repeated above the finding: it is collapsed below it.
+    const full = screen.getByText(/^Show full snippet \(\d+ lines\)$/).closest('details');
+    expect(full.open).toBe(false);
+    expect(card.compareDocumentPosition(full) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('"What Claude saw" lists every block sent, cited or not, and what the quality filter left out', async () => {
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const saw = await screen.findByRole('group', { name: 'What Claude saw' });
+    expect(saw.open).toBe(false);
+    expect(saw.textContent).toContain('2 code blocks · 1 cited · 1 left out by the quality filter');
+
+    const references = within(saw).getByRole('region', { name: 'Reference examples' });
+    const reference = within(references).getByTestId('saw-block');
+    expect(reference.textContent).toContain('E1');
+    expect(reference.textContent).toContain('example for R1');
+    expect(within(reference).getByText('cited')).toBeTruthy();
+    expect(within(reference).getByRole('link', { name: 'shop/coupon/service.py:70–90' }).getAttribute('href')).toBe(
+      `${REPO_URL}/blob/${COMMIT}/shop/coupon/service.py#L70-L90`,
+    );
+
+    const retrieved = within(saw).getByRole('region', { name: 'Retrieved by search' });
+    expect(retrieved.textContent).toContain('Retrieved by search (top 1 after quality filter) · from 30 candidates');
+    const block = within(retrieved).getByTestId('saw-block');
+    expect(block.textContent).toContain('method list_orders · rank 2 · similarity 0.81');
+    expect(within(block).getByText('not cited')).toBeTruthy();
+
+    const filtered = within(saw).getByRole('region', { name: 'Filtered out by quality filter' });
+    expect(filtered.textContent).toContain('Filtered out by quality filter: 1 chunk');
+    expect(within(filtered).getByTestId('saw-filtered').textContent).toContain('shop/legacy/service.py:4–9');
+    expect(within(filtered).getByText('breaks R1 (line 5)')).toBeTruthy();
+  });
+
+  it('gives every step its real time after the answer', async () => {
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const timeline = await screen.findByRole('region', { name: 'How this check ran' });
+    expect(within(timeline).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Check input31 mssize, encoding, pinned commit',
+      'Find similar Shop code48 ms30 candidates from the index',
+      'Filter evidence1 ms1 left out',
+      'Add reference examples3 ms1 block from rules.json',
+      'Build prompt2 ms2 code blocks for Claude',
+      'Ask Claude (1 call)8.2 s9,000 in / 400 out tokens',
+      'Validate evidence<1 ms1 kept, 0 dropped',
+    ]);
+  });
+
+  it('while a check runs, lists the steps without pretending to know the current one', async () => {
+    fakeBackend({ check: () => new Promise(() => {}) });
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    const progress = screen.getByRole('region', { name: 'Check in progress' });
+    const items = within(progress).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      '1Check input',
+      '2Find similar Shop code',
+      '3Filter evidence',
+      '4Add reference examples',
+      '5Build prompt',
+      '6Ask Claude (1 call)',
+      '7Validate evidence',
+    ]);
+    expect(new Set(items.map((item) => item.className)).size).toBe(1); // no step marked as current
+    expect(progress.querySelector('[aria-current]')).toBeNull();
+    expect(within(progress).getByText(/^\d+\.\d s$/)).toBeTruthy();
+    expect(within(progress).getByText(/^Submitted snippet \(\d+ lines\)$/)).toBeTruthy();
+  });
+
+  it('opens a check by its own link after a reload, and says when a link is unknown', async () => {
+    fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    await screen.findByRole('article');
+    await reload('/results/check-1');
+    expect(screen.getByText('1 violation · R1')).toBeTruthy();
+    await reload('/results/check-99');
+    expect(screen.getByText('This check is not in this browser')).toBeTruthy();
+    await reload('/results');
+    fireEvent.click(screen.getByRole('button', { name: 'Open latest check' }));
+    expect(screen.getByText('1 violation · R1')).toBeTruthy();
+  });
+
+  it('hides Accept and Dismiss on a check from an earlier backend session', async () => {
+    const before = fakeBackend();
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    await screen.findByRole('article');
+
+    // The backend restarts: /api/health now reports another session id.
+    cleanup();
+    vi.unstubAllGlobals();
+    const after = fakeBackend({ health: { ...HEALTH, session: 'b'.repeat(32) } });
+    await renderConnected('/history');
+    fireEvent.click(within(screen.getAllByTestId('history-row')[0]).getByRole('button', { name: 'View' }));
+    const card = screen.getByRole('article');
+    expect(within(card).getByText(STALE_MESSAGE)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Re-run' }));
+    expect(screen.getByLabelText('Code to check').value).toBe(LIVE_SAMPLE_SNIPPET);
+    expect(calls(before, '/api/decisions')).toEqual([]);
+    expect(calls(after, '/api/decisions')).toEqual([]);
+  });
+});
+
+describe('live mode: history and New check', () => {
+  it('names each check, tags its result, and re-runs it on the right tab', async () => {
+    fakeBackend({ check: (options) => reply(JSON.parse(options.body).diff ? DIFF_ONE_FINDING : checkResult([])) });
+    await renderConnected();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    await screen.findByText('No confident finding.');
+    goTo('New check');
+    await runSampleDiff();
+    await screen.findByText('1 violation · R1');
+
+    goTo('History');
+    const [diffRow, snippetRow] = screen.getAllByTestId('history-row');
+    expect(within(diffRow).getByText(`Diff · ${SERVICE_PATH}, ${UTILS_PATH}`)).toBeTruthy();
+    expect(within(diffRow).getByText('R1 ×1')).toBeTruthy();
+    expect(within(snippetRow).getByText('Snippet · GiftCardService')).toBeTruthy();
+    expect(within(snippetRow).getByText('No confident finding')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('No finding');
+
+    // Change the drafts, then re-run the diff check from History.
+    goTo('New check');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Paste snippet/ }));
+    goTo('History');
+    fireEvent.click(within(screen.getAllByTestId('history-row')[0]).getByRole('button', { name: 'Re-run' }));
+    expect(screen.getByRole('tab', { name: /Paste diff/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('Diff to check').value).toBe(LIVE_SAMPLE_DIFF);
+  });
+
+  it('runs the check with Ctrl+Enter or Cmd+Enter, not with Enter alone', async () => {
+    const fetchMock = fakeBackend();
+    await renderConnected();
+    expect(screen.getByRole('button', { name: 'Run check' }).getAttribute('aria-keyshortcuts')).toContain('Control+Enter');
+    fireEvent.keyDown(screen.getByLabelText('Code to check'), { key: 'Enter' });
+    expect(calls(fetchMock, '/api/check')).toHaveLength(0);
+    fireEvent.keyDown(screen.getByLabelText('Code to check'), { key: 'Enter', ctrlKey: true });
+    await screen.findByText('1 violation · R1');
+    expect(calls(fetchMock, '/api/check')).toHaveLength(1);
+
+    goTo('New check');
+    fireEvent.keyDown(screen.getByLabelText('Code to check'), { key: 'Enter', metaKey: true });
+    await screen.findByText('1 violation · R1');
+    expect(calls(fetchMock, '/api/check')).toHaveLength(2);
+  });
+
+  it('labels a loaded sample, numbers the lines and does not wrap them', async () => {
+    fakeBackend();
+    await renderConnected();
+    expect(screen.getByTestId('sample-label').textContent).toBe(
+      'Sample: R1 · Query inside a service (prepared code; paste your own to check real code)',
+    );
+    const editor = screen.getByLabelText('Code to check');
+    expect(editor.getAttribute('wrap')).toBe('off');
+    const gutter = editor.parentElement.querySelector('.code-editor__gutter');
+    expect(gutter.textContent.split('\n')).toHaveLength(LIVE_SAMPLE_SNIPPET.split('\n').length);
+
+    fireEvent.change(editor, { target: { value: `${LIVE_SAMPLE_SNIPPET}\n# my change` } });
+    expect(screen.queryByTestId('sample-label')).toBeNull();
+    pickSample('Load sample', 'Clean · Follows all 5 rules');
+    expect(screen.getByTestId('sample-label').textContent).toContain('Sample: Clean · Follows all 5 rules');
+  });
+
+  it('collapses the hero to one line after the first check, with no Prototype badge', async () => {
+    fakeBackend();
+    await renderConnected();
+    const hero = screen.getByRole('region', { name: 'About ContextGuard' });
+    expect(within(hero).getByRole('button', { name: 'Check a snippet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
+    await screen.findByRole('article');
+    goTo('New check');
+    const line = screen.getByRole('region', { name: 'About ContextGuard' });
+    expect(line.className).toContain('hero--line');
+    expect(within(line).queryByRole('button', { name: 'Check a snippet' })).toBeNull();
+    expect(screen.queryByText('Prototype')).toBeNull();
+    expect(screen.queryByText('Demo · mock data')).toBeNull();
   });
 });

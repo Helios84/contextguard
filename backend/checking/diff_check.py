@@ -36,8 +36,8 @@ from backend.checking.pipeline import (
     MAX_PROMPT_CHARS,
     CheckError,
     HeadReader,
-    build_filtered_evidence,
     filtered_log,
+    gather_evidence,
     require_pinned_commit,
     write_log,
 )
@@ -51,7 +51,9 @@ from backend.checking.schemas import (
     FilteredChunk,
     ModelDiffOutput,
     SkippedDiffFile,
+    Timings,
 )
+from backend.checking.timing import StepTimer
 from backend.checking.validation import validate_diff_findings
 from backend.indexing.search import SearchError
 from backend.retrieval.evidence import EvidenceError, Retriever
@@ -113,8 +115,10 @@ def _log_entry(
     result: DiffCheckResult | None,
     error: str | None,
     check_id: str | None,
+    candidates: int = 0,
+    timings: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Paths, counts, hashes and ids only: never a line of code, never the key."""
+    """Paths, counts, hashes, ids and times only: never a line of code, never the key."""
     entry: dict[str, Any] = {"timestamp": datetime.now(UTC).isoformat(timespec="seconds")}
     if check_id:
         entry["check_id"] = check_id
@@ -139,6 +143,8 @@ def _log_entry(
             for b in evidence
         ],
         "evidence_filtered": filtered_log(filtered),
+        "retrieval_candidates": candidates,
+        "filtered_count": len(filtered),
         "status": "error" if error else "ok",
     }
     if error:
@@ -154,6 +160,8 @@ def _log_entry(
         entry["latency_ms"] = result.latency_ms
         entry["input_tokens"] = result.usage.input_tokens
         entry["output_tokens"] = result.usage.output_tokens
+    if timings is not None:
+        entry["timings_ms"] = timings
     return entry
 
 
@@ -169,25 +177,29 @@ def run_diff_check(
     check_id: str | None = None,
 ) -> DiffCheckResult:
     """Check the added lines of one diff. retriever=None means retrieval is off."""
-    # 1. Input.
-    parsed = parse_diff(diff)
-    files = checkable(parsed)
+    timer = StepTimer()
     retrieval = retriever is not None
 
-    # 2. Clone at the pinned commit.
-    require_pinned_commit(repo, head_reader)
+    with timer.step("input"):
+        # 1. Input.
+        parsed = parse_diff(diff)
+        files = checkable(parsed)
+        # 2. Clone at the pinned commit.
+        require_pinned_commit(repo, head_reader)
 
     # 3. Evidence: one retrieval for the whole diff.
     query = retrieval_query(files)
     try:
-        evidence, filtered = build_filtered_evidence(repo, query, retriever)
+        found = gather_evidence(repo, query, retriever, timer)
     except (EvidenceError, SearchError) as exc:
         raise CheckError(str(exc)) from None
+    evidence, filtered = found.blocks, found.filtered
 
     # 4. One prompt for every file.
     rules = repo.rules.rules
-    prompt = build_diff_prompt(repo.config.label, rules, files, evidence)
-    size = len(prompt.system) + len(prompt.user)
+    with timer.step("prompt"):
+        prompt = build_diff_prompt(repo.config.label, rules, files, evidence)
+        size = len(prompt.system) + len(prompt.user)
     if size > MAX_PROMPT_CHARS:
         raise CheckError(
             f"The diff is too large to check in one call ({size:,} prompt characters; the "
@@ -199,23 +211,27 @@ def run_diff_check(
         if log_path is not None:
             entry = _log_entry(
                 repo, settings, retrieval, parsed, query, prompt, evidence, filtered, result,
-                error, check_id,
+                error, check_id, found.candidates,
+                result.timings_ms.model_dump() if result is not None else timer.as_dict(),
             )
             write_log(log_path, entry)
 
     # 5. Model call.
     try:
-        answer = call_model(client, settings, prompt, ModelDiffOutput)
+        with timer.step("model"):
+            answer = call_model(client, settings, prompt, ModelDiffOutput)
     except ModelCallError as exc:
         message = redact(str(exc), settings)
         log(None, message)
         raise CheckError(message, exc.reason) from None
 
     # 6. Validation.
-    validated = validate_diff_findings(answer.findings, rules, files, evidence)
+    with timer.step("validation"):
+        validated = validate_diff_findings(answer.findings, rules, files, evidence)
     result = DiffCheckResult(
         repo=repo.config.name,
         repo_label=repo.config.label,
+        repo_url=repo.config.url,
         pinned_commit=repo.config.pinned_commit,
         model=settings.model,
         retrieval=retrieval,
@@ -226,9 +242,11 @@ def run_diff_check(
         dropped=validated.dropped,
         evidence=evidence,
         evidence_filtered=filtered,
+        retrieval_candidates=found.candidates,
         prompt_sha256=prompt.sha256,
         latency_ms=answer.latency_ms,
         usage=answer.usage,
+        timings_ms=Timings(**timer.as_dict()),
         files=_files_out(files),
         skipped=[SkippedDiffFile(path=s.path, reason=s.reason) for s in parsed.skipped],
     )

@@ -142,9 +142,23 @@ class Usage(_Strict):
     output_tokens: int = 0
 
 
+class Timings(_Strict):
+    """Milliseconds per pipeline step (see timing.py); 0 for a step that did not run."""
+
+    input: int = 0
+    retrieval: int = 0
+    filter: int = 0
+    references: int = 0
+    prompt: int = 0
+    model: int = 0
+    validation: int = 0
+    total: int = 0
+
+
 class CheckResult(_Strict):
     repo: str
     repo_label: str
+    repo_url: str | None = None  # from config.json, for links to the pinned commit
     pinned_commit: str
     model: str
     retrieval: bool
@@ -154,11 +168,13 @@ class CheckResult(_Strict):
     findings: list[ReportedFinding]
     dropped: list[DroppedFinding]
     evidence: list[EvidenceBlock]
-    # Retrieved candidates never shown to the model; not part of the API response.
+    # Retrieved candidates left out by the quality filter: never shown to the model.
     evidence_filtered: list[FilteredChunk] = Field(default_factory=list)
+    retrieval_candidates: int = 0  # hits the search returned before the filter; 0 without retrieval
     prompt_sha256: str
-    latency_ms: int
+    latency_ms: int  # the model call only; timings_ms.total is the whole check
     usage: Usage
+    timings_ms: Timings = Field(default_factory=Timings)
 
     @property
     def retrieved(self) -> list[EvidenceBlock]:

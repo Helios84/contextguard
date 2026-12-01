@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.checking.schemas import FilteredChunk, SignalHit
+from backend.checking.timing import StepTimer
 from backend.config import INDEX_DIR, Repository, Rule, list_repositories, load_repository
 from backend.indexing.chunking import Chunk, ChunkingError, chunk_file
 from backend.indexing.files import glob_to_regex, matches_any
@@ -129,14 +130,22 @@ class QualityFilter:
     signals: list[RuleSignals]
     candidates: int = CANDIDATES
     left_out: list[FilteredChunk] = field(default_factory=list)
+    timer: StepTimer | None = None  # times the "retrieval" and "filter" steps
+    candidates_seen: int = 0  # hits the wrapped retriever returned
 
     @classmethod
-    def for_rules(cls, retriever: Retriever, rules: Sequence[Rule]) -> QualityFilter:
-        return cls(retriever, compile_signals(rules))
+    def for_rules(
+        cls, retriever: Retriever, rules: Sequence[Rule], timer: StepTimer | None = None
+    ) -> QualityFilter:
+        return cls(retriever, compile_signals(rules), timer=timer)
 
     def __call__(self, query: str, k: int) -> list[Hit]:
-        hits = self.retriever(query, max(k, self.candidates))
-        kept, left_out = filter_hits(hits, self.signals, k)
+        timer = self.timer or StepTimer()
+        with timer.step("retrieval"):
+            hits = self.retriever(query, max(k, self.candidates))
+        self.candidates_seen += len(hits)
+        with timer.step("filter"):
+            kept, left_out = filter_hits(hits, self.signals, k)
         self.left_out.extend(left_out)
         return kept
 

@@ -110,10 +110,13 @@ def test_health_reports_status_without_any_secret(env: Env) -> None:
     res = env.http.get("/api/health")
     assert res.status_code == 200
     data = res.json()
+    session = data.pop("session")
+    assert len(session) == 32 and session == env.http.get("/api/health").json()["session"]
     assert data == {
         "status": "ok",
         "repo": "demo",
         "repo_label": "example/shop",
+        "repo_url": None,
         "rules_checked": 2,
         "index_ready": True,
         "index_chunks": 1,
@@ -123,6 +126,12 @@ def test_health_reports_status_without_any_secret(env: Env) -> None:
     }
     assert FAKE_KEY not in res.text and "key" not in res.text.lower()
     assert res.headers["x-request-id"]
+
+
+def test_every_backend_start_has_its_own_session(repo: Repository, tmp_path: Path) -> None:  # noqa: F811
+    first = Env(repo, tmp_path / "a").http.get("/api/health").json()["session"]
+    second = Env(repo, tmp_path / "b").http.get("/api/health").json()["session"]
+    assert first != second
 
 
 def test_health_when_index_and_key_are_missing(repo: Repository, tmp_path: Path) -> None:  # noqa: F811
@@ -185,6 +194,28 @@ def test_check_returns_the_json_result_with_evidence_lines(env: Env) -> None:
     assert env.searcher.queries == [SNIPPET]
     assert len(env.client.calls) == 1  # one model call per check
     assert json.loads(env.check_log.read_text(encoding="utf-8"))["check_id"] == data["check_id"]
+
+
+STEP_NAMES = {"input", "retrieval", "filter", "references", "prompt", "model", "validation", "total"}
+
+
+def test_check_reports_step_times_and_counts_in_response_and_log(env: Env) -> None:
+    data = env.check().json()
+    timings = data["timings_ms"]
+    assert set(timings) == STEP_NAMES
+    assert all(isinstance(ms, int) and ms >= 0 for ms in timings.values())
+    assert timings["total"] >= max(ms for name, ms in timings.items() if name != "total")
+    assert data["retrieval_candidates"] == 1 and data["evidence_filtered"] == []
+    assert data["backend_session"] == env.http.get("/api/health").json()["session"]
+    log = json.loads(env.check_log.read_text(encoding="utf-8"))
+    assert log["timings_ms"] == timings
+    assert (log["retrieval_candidates"], log["filtered_count"]) == (1, 0)
+
+
+def test_check_without_retrieval_spends_no_time_searching(env: Env) -> None:
+    data = env.check(retrieval=False).json()
+    assert (data["timings_ms"]["retrieval"], data["timings_ms"]["filter"]) == (0, 0)
+    assert data["retrieval_candidates"] == 0
 
 
 def test_check_with_no_finding_says_no_confident_finding(repo: Repository, tmp_path: Path) -> None:  # noqa: F811
@@ -412,6 +443,20 @@ def test_accept_and_dismiss_are_appended_to_the_log(env: Env) -> None:
         ("dismiss", "Q1", "Legacy module, known exception."),
     ]
     assert all(e["check_id"] == check_id and e["repo"] == "demo" for e in lines)
+
+
+def test_undo_is_logged_as_its_own_line(env: Env) -> None:
+    check_id = env.check().json()["check_id"]
+    for body in ({"decision": "dismiss", "reason": "Known exception"}, {"decision": "undo"}):
+        res = env.http.post(
+            "/api/decisions", json={"check_id": check_id, "finding_index": 0, **body}
+        )
+        assert res.status_code == 200 and res.json()["decision"] == body["decision"]
+    lines = [json.loads(x) for x in env.decisions_log.read_text(encoding="utf-8").splitlines()]
+    assert [(e["decision"], e["rule_id"], e["reason"]) for e in lines] == [
+        ("dismiss", "Q1", "Known exception"),
+        ("undo", "Q1", None),
+    ]
 
 
 @pytest.mark.parametrize("reason", [None, "", "   "])

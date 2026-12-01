@@ -12,3 +12,25 @@ export function formatTime(date, now = new Date()) {
 export function pluralize(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
+
+// Milliseconds as "<1 ms", "48 ms" or "5.2 s"; "—" when not recorded.
+export function formatMs(ms) {
+  if (ms == null) return '—';
+  if (ms < 1) return '<1 ms';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+export function formatCount(n) {
+  return (n ?? 0).toLocaleString('en-US');
+}
+
+// "Line 9" or "Lines 9–13".
+export function lineRange(start, end) {
+  return start === end ? `Line ${start}` : `Lines ${start}–${end}`;
+}
+
+// "path:9" or "path:9–13".
+export function pathLines(path, start, end) {
+  return start === end ? `${path}:${start}` : `${path}:${start}–${end}`;
+}

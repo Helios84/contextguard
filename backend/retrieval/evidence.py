@@ -23,6 +23,7 @@ from backend.config import Repository
 from backend.indexing.chunking import ChunkingError, read_source
 from backend.indexing.store import Hit
 from backend.checking.schemas import EvidenceBlock
+from backend.checking.timing import StepTimer
 
 TOP_K = 5
 LINES_BEFORE_EXAMPLE = 6
@@ -139,9 +140,18 @@ def build_evidence(
     snippet: str,
     retriever: Retriever | None,
     k: int = TOP_K,
+    timer: StepTimer | None = None,
 ) -> list[EvidenceBlock]:
-    """Reference blocks, then retrieved blocks (none when retriever is None), numbered."""
-    blocks = reference_blocks(repo)
-    if retriever is not None:
-        blocks += retrieved_blocks(retriever(snippet, k))
+    """Reference blocks, then retrieved blocks (none when retriever is None), numbered.
+
+    The search runs first and the reference examples are read second, the
+    order the interface lists the steps in; the numbering is the same either
+    way. With a timer, reading the references is its "references" step (a
+    QualityFilter retriever times its own "retrieval" and "filter" steps).
+    """
+    retrieved = retrieved_blocks(retriever(snippet, k)) if retriever is not None else []
+    timer = timer or StepTimer()
+    with timer.step("references"):
+        blocks = reference_blocks(repo)
+    blocks += retrieved
     return [b.model_copy(update={"evidence_id": f"E{i}"}) for i, b in enumerate(blocks, start=1)]

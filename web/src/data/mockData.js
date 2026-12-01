@@ -110,27 +110,3 @@ export const MOCK_HISTORY = [
 ];
 
 export const INPUT_TYPE_LABELS = { snippet: 'Snippet', diff: 'Diff', pr: 'Pull request' };
-
-// Metric values stay null until the evaluation harness runs.
-export const EVALUATION_METRICS = [
-  {
-    id: 'detection',
-    name: 'Detection rate',
-    value: null,
-    description: 'Share of known, injected violations that ContextGuard flags.',
-  },
-  {
-    id: 'false-alarm',
-    name: 'False-alarm rate',
-    value: null,
-    description: 'Share of untouched pull requests that receive a finding.',
-  },
-  {
-    id: 'recall',
-    name: 'Retrieval recall@5',
-    value: null,
-    description: 'Share of findings whose correct example appears in the top 5 retrieved files.',
-  },
-];
-
-export const EVALUATION_DATASETS = '100 untouched pull requests and 100 with known injected violations';

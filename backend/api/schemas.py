@@ -36,9 +36,14 @@ class CheckRequest(_Strict):
 
 
 class DecisionRequest(_Strict):
+    """Accept, dismiss (with a reason), or undo the last decision on one finding.
+
+    The decision log is append-only: an undo is logged as its own line.
+    """
+
     check_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     finding_index: int = Field(ge=0, description="Position of the finding in the result.")
-    decision: Literal["accept", "dismiss"]
+    decision: Literal["accept", "dismiss", "undo"]
     reason: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
 
     @model_validator(mode="after")

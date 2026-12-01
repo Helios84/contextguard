@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { SAMPLE_DIFF } from '../data/mockData.js';
 import { goTo, renderApp, runSampleCheck } from './renderApp.jsx';
 
 describe('running a check', () => {
@@ -13,7 +14,8 @@ describe('running a check', () => {
     goTo('History');
     const rows = screen.getAllByTestId('history-row');
     expect(rows).toHaveLength(4);
-    expect(rows[0].textContent).toContain('def get_invoice(invoice_id):');
+    expect(rows[0].textContent).toContain('Snippet · get_invoice');
+    expect(rows[0].textContent).toContain('R1 ×1');
   });
 
   it('shows the Analyzing state first', () => {
@@ -108,5 +110,36 @@ describe('Results states', () => {
     await runSampleCheck();
     fireEvent.click(screen.getAllByRole('button', { name: 'handlers/orders.py:12' })[0]);
     expect(screen.getByRole('status').textContent).toContain('Opening repository files arrives in a later phase');
+  });
+});
+
+describe('Stage 8 in mock mode', () => {
+  it('runs the mock check with Ctrl+Enter and labels the sample as mock data', async () => {
+    renderApp('/');
+    expect(screen.getByTestId('sample-label').textContent).toBe(
+      'Sample: Demo · Raw SQL query in a handler (mock data; the results are prepared, nothing is sent)',
+    );
+    fireEvent.keyDown(screen.getByLabelText('Code to check'), { key: 'Enter', ctrlKey: true });
+    await screen.findAllByRole('article');
+    expect(screen.getByText('Checked against 5 project rules · 2 findings · 4.2 s')).toBeTruthy();
+  });
+
+  it('re-runs a check from History on its tab, and only offers Re-run where the code was kept', async () => {
+    renderApp('/');
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste diff' }));
+    await runSampleCheck();
+    goTo('New check');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste snippet' }));
+
+    goTo('History');
+    const rows = screen.getAllByTestId('history-row');
+    expect(rows[0].textContent).toContain('Diff · handlers/invoices.py');
+    expect(rows.map((row) => within(row).queryByRole('button', { name: 'Re-run' }) !== null)).toEqual([
+      true, false, false, false,
+    ]);
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Re-run' }));
+    expect(screen.getByRole('tab', { name: 'Paste diff' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('Diff to check').value).toBe(SAMPLE_DIFF);
   });
 });

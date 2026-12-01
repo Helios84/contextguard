@@ -16,6 +16,7 @@ import { NavLink } from 'react-router';
 import { useAppState } from '../state/AppState.jsx';
 import { useOpenEntry } from '../state/historyEntries.js';
 import { useProjectInfo } from '../state/projectInfo.js';
+import { checkTitle } from '../utils/checkTitle.js';
 import BackendStatus from './BackendStatus.jsx';
 
 const RECENT_COUNT = 4;
@@ -76,11 +77,12 @@ export default function Sidebar() {
           <ul className="recent__list">
             {history.slice(0, RECENT_COUNT).map((entry) => {
               const Icon = INPUT_ICONS[entry.inputType] ?? FileCode;
+              const title = checkTitle(entry);
               return (
                 <li key={entry.id}>
-                  <button type="button" className="recent__item" onClick={() => openEntry(entry)} title={entry.summary}>
+                  <button type="button" className="recent__item" onClick={() => openEntry(entry)} title={title}>
                     <Icon size={14} aria-hidden="true" className="recent__icon" />
-                    <span className="recent__text">{entry.summary}</span>
+                    <span className="recent__text">{title.replace(/^(Snippet|Diff|Pull request) · /, '')}</span>
                   </button>
                 </li>
               );

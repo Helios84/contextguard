@@ -9,7 +9,8 @@
 6. validation ("evidence or silence")
 7. one log line in data/logs/checks.jsonl
 
-There are no loops, no tools and no retries.
+Each step is timed (timing.py); the times go into the result and the log
+line. There are no loops, no tools and no retries.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -25,7 +27,8 @@ from typing import Any
 from backend.config import DATA_DIR, Repository
 from backend.checking.model import Client, ModelCallError, Settings, call_model, redact
 from backend.checking.prompt import Prompt, build_prompt
-from backend.checking.schemas import CheckResult, EvidenceBlock, FilteredChunk
+from backend.checking.schemas import CheckResult, EvidenceBlock, FilteredChunk, Timings
+from backend.checking.timing import StepTimer
 from backend.checking.validation import validate_findings
 from backend.indexing.search import SearchError
 from backend.retrieval.evidence import EvidenceError, Retriever, build_evidence
@@ -112,15 +115,32 @@ def filtered_log(filtered: list[FilteredChunk]) -> list[dict[str, Any]]:
     ]
 
 
+@dataclass(frozen=True)
+class EvidenceSet:
+    blocks: list[EvidenceBlock]
+    filtered: list[FilteredChunk]  # retrieved candidates left out by the quality filter
+    candidates: int  # hits the search returned before the filter (0 without retrieval)
+
+
+def gather_evidence(
+    repo: Repository, query: str, retriever: Retriever | None, timer: StepTimer | None = None
+) -> EvidenceSet:
+    """Evidence blocks with every retrieved chunk that matches a rule's violation
+    signals left out, the chunks left out, and how many candidates the search
+    returned. Raises EvidenceError or SearchError."""
+    if retriever is None:
+        return EvidenceSet(build_evidence(repo, query, None, timer=timer), [], 0)
+    quality = QualityFilter.for_rules(retriever, repo.rules.rules, timer=timer)
+    blocks = build_evidence(repo, query, quality, timer=timer)
+    return EvidenceSet(blocks, quality.left_out, quality.candidates_seen)
+
+
 def build_filtered_evidence(
     repo: Repository, query: str, retriever: Retriever | None
 ) -> tuple[list[EvidenceBlock], list[FilteredChunk]]:
-    """Evidence blocks with every retrieved chunk that matches a rule's violation
-    signals left out, and the chunks left out. Raises EvidenceError or SearchError."""
-    if retriever is None:
-        return build_evidence(repo, query, None), []
-    quality = QualityFilter.for_rules(retriever, repo.rules.rules)
-    return build_evidence(repo, query, quality), quality.left_out
+    """gather_evidence without the counts: the blocks and the chunks left out."""
+    found = gather_evidence(repo, query, retriever)
+    return found.blocks, found.filtered
 
 
 def write_log(path: Path, entry: dict[str, Any]) -> None:
@@ -140,8 +160,10 @@ def _log_entry(
     evidence: list[Any],
     filtered: list[FilteredChunk],
     check_id: str | None = None,
+    candidates: int = 0,
+    timings: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Hashes and ids only: never the snippet text, never the key."""
+    """Hashes, ids, counts and times only: never the snippet text, never the key."""
     entry: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
     }
@@ -161,6 +183,8 @@ def _log_entry(
             for b in evidence
         ],
         "evidence_filtered": filtered_log(filtered),
+        "retrieval_candidates": candidates,
+        "filtered_count": len(filtered),
         "status": "error" if error else "ok",
     }
     if error:
@@ -175,6 +199,8 @@ def _log_entry(
         entry["latency_ms"] = result.latency_ms
         entry["input_tokens"] = result.usage.input_tokens
         entry["output_tokens"] = result.usage.output_tokens
+    if timings is not None:
+        entry["timings_ms"] = timings
     return entry
 
 
@@ -205,24 +231,28 @@ def run_check(
     check_id, when given, goes into the log line so that later records (such
     as a reviewer's decision on a finding) can refer to this check.
     """
-    # 1. Input.
-    snippet_lines = prepare_snippet(snippet)
+    timer = StepTimer()
     retrieval = retriever is not None
 
-    # 2. Clone at the pinned commit, so reference line numbers are right.
-    require_pinned_commit(repo, head_reader)
+    with timer.step("input"):
+        # 1. Input.
+        snippet_lines = prepare_snippet(snippet)
+        # 2. Clone at the pinned commit, so reference line numbers are right.
+        require_pinned_commit(repo, head_reader)
     pinned = repo.config.pinned_commit
 
-    # 3. Evidence.
+    # 3. Evidence (timed as retrieval, filter and references).
     try:
-        evidence, filtered = build_filtered_evidence(repo, "\n".join(snippet_lines), retriever)
+        found = gather_evidence(repo, "\n".join(snippet_lines), retriever, timer)
     except (EvidenceError, SearchError) as exc:
         raise CheckError(str(exc)) from None
+    evidence, filtered = found.blocks, found.filtered
 
     # 4. Prompt.
     rules = repo.rules.rules
-    prompt = build_prompt(repo.config.label, rules, snippet_lines, evidence)
-    size = len(prompt.system) + len(prompt.user)
+    with timer.step("prompt"):
+        prompt = build_prompt(repo.config.label, rules, snippet_lines, evidence)
+        size = len(prompt.system) + len(prompt.user)
     if size > MAX_PROMPT_CHARS:
         raise CheckError(
             f"The prompt is {size:,} characters; the limit is {MAX_PROMPT_CHARS:,}.", "too_large"
@@ -232,23 +262,27 @@ def run_check(
         if log_path is not None:
             entry = _log_entry(
                 repo, settings, retrieval, snippet_lines, prompt, result, error, evidence,
-                filtered, check_id,
+                filtered, check_id, found.candidates,
+                result.timings_ms.model_dump() if result is not None else timer.as_dict(),
             )
             write_log(log_path, entry)
 
     # 5. Model call.
     try:
-        answer = call_model(client, settings, prompt)
+        with timer.step("model"):
+            answer = call_model(client, settings, prompt)
     except ModelCallError as exc:
         message = redact(str(exc), settings)
         log(None, message)
         raise CheckError(message, exc.reason) from None
 
     # 6. Validation.
-    validated = validate_findings(answer.findings, rules, snippet_lines, evidence)
+    with timer.step("validation"):
+        validated = validate_findings(answer.findings, rules, snippet_lines, evidence)
     result = CheckResult(
         repo=repo.config.name,
         repo_label=repo.config.label,
+        repo_url=repo.config.url,
         pinned_commit=pinned,
         model=settings.model,
         retrieval=retrieval,
@@ -259,9 +293,11 @@ def run_check(
         dropped=validated.dropped,
         evidence=evidence,
         evidence_filtered=filtered,
+        retrieval_candidates=found.candidates,
         prompt_sha256=prompt.sha256,
         latency_ms=answer.latency_ms,
         usage=answer.usage,
+        timings_ms=Timings(**timer.as_dict()),
     )
 
     # 7. Log.

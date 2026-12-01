@@ -1,5 +1,5 @@
-// Top bar: where you are (project › page), the connection state, the theme
-// switch, and a "Prototype" badge.
+// Top bar: where you are (project › page), the connection state in live mode,
+// the theme switch, and in mock mode an honest "Demo · mock data" badge.
 import { ChevronRight, Moon, Sun } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useAppState } from '../state/AppState.jsx';
@@ -16,7 +16,6 @@ const PAGE_NAMES = {
 
 // Short labels here; the sidebar status block has the full wording.
 const CONNECTION = {
-  mock: { tone: 'demo', label: 'Mock data' },
   connecting: { tone: 'waiting', label: 'Connecting…' },
   connected: { tone: 'ok', label: 'Live checks' },
   unreachable: { tone: 'down', label: 'Offline' },
@@ -29,6 +28,7 @@ export default function Topbar() {
   const { theme, toggleTheme } = useTheme();
   const connection = CONNECTION[backend.status];
   const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  const page = PAGE_NAMES[pathname] ?? (pathname.startsWith('/results/') ? 'Results' : 'New check');
 
   return (
     <header className="topbar">
@@ -36,15 +36,17 @@ export default function Topbar() {
         <span className="breadcrumb__project">{project.label}</span>
         <ChevronRight size={13} aria-hidden="true" className="breadcrumb__chevron" />
         <span className="breadcrumb__page" aria-current="page">
-          {PAGE_NAMES[pathname] ?? 'New check'}
+          {page}
         </span>
       </nav>
 
       <div className="topbar__actions">
-        <span className={`connection connection--${connection.tone}`}>
-          <i className="connection__dot" aria-hidden="true" />
-          <span className="connection__label">{connection.label}</span>
-        </span>
+        {connection && (
+          <span className={`connection connection--${connection.tone}`}>
+            <i className="connection__dot" aria-hidden="true" />
+            <span className="connection__label">{connection.label}</span>
+          </span>
+        )}
         <button
           type="button"
           className="icon-button"
@@ -54,8 +56,12 @@ export default function Topbar() {
         >
           {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
         </button>
-        <span className="topbar__divider" aria-hidden="true" />
-        <span className="badge badge--success">Prototype</span>
+        {backend.status === 'mock' && (
+          <>
+            <span className="topbar__divider" aria-hidden="true" />
+            <span className="badge badge--demo">Demo · mock data</span>
+          </>
+        )}
       </div>
     </header>
   );

@@ -442,6 +442,12 @@ def test_api_checks_a_diff(diff_env: Env) -> None:
     assert data["files"][0]["path"] == "shop/gift/service.py"
     assert data["skipped"] == [{"path": "README.md", "reason": "not a Python file"}]
     assert diff_env.searcher.queries[0].startswith("# shop/gift/service.py")
+    timings = data["timings_ms"]
+    assert set(timings) == {
+        "input", "retrieval", "filter", "references", "prompt", "model", "validation", "total"}
+    assert timings["total"] >= timings["model"] >= 0
+    assert data["retrieval_candidates"] == 1 and data["evidence_filtered"] == []
+    assert json.loads(diff_env.check_log.read_text(encoding="utf-8"))["timings_ms"] == timings
 
     # A decision can be saved on a diff finding, as on a snippet finding.
     saved = diff_env.http.post(

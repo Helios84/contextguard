@@ -971,3 +971,83 @@ def test_audit_never_overwrites_and_checks_the_results_file(
     other = dict(data, results_sha256="0" * 64)
     with pytest.raises(audit.AuditError, match="not this results file"):
         audit.build_summary(results, audit.AuditFile.model_validate(other))
+
+
+# ---- export to the web app's Evaluation page ---------------------------------------
+
+
+def _audited(results: Path, tmp_path: Path) -> Path:
+    """Fill in the audit worksheet for `results` and write its summary."""
+    from eval import audit
+
+    args = ["--results", str(results), "--audits-dir", str(tmp_path / "audits")]
+    assert audit.main(["worksheet", *args]) == 0
+    sheet_path = tmp_path / "audits" / results.name
+    data = json.loads(sheet_path.read_text(encoding="utf-8"))
+    for item in data["items"]:
+        item["verdict"], item["reason"] = VERDICTS[(item["path"], item["start_line"])]
+    data["what_this_means"] = ["A test run."]
+    sheet_path.write_text(json.dumps(data), encoding="utf-8")
+    assert audit.main(["summary", *args]) == 0
+    return audit.audited_paths(results)[0]
+
+
+def test_export_web_writes_the_page_data_without_any_code(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval import export_web
+
+    results = _audit_results(repo, cases_file, tmp_path)
+    report = json.loads(results.read_text(encoding="utf-8"))
+    out = tmp_path / "web"
+    assert export_web.main(["--results", str(results), "--out-dir", str(out)]) == 0
+
+    text = (out / "evaluation.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["audited"] is False and data["model"] == SETTINGS.model
+    assert data["repository"] == {"label": "example/shop", "pinned_commit": COMMIT}
+    assert [m["id"] for m in data["modes"]] == report["modes_run"]
+    full = next(m for m in data["modes"] if m["id"] == "full")
+    metrics = report["modes"]["full"]
+    assert full["used_by_app"] is True and full["label"] == "Full"
+    assert (full["named"], full["proven"], full["proven_good"]) == (
+        metrics["raised_before_validation"], metrics["detected"], None)
+    assert full["model_latency_ms"]["max"] == metrics["latency_ms"]["model"]["max"]
+    assert full["model_latency_ms"]["median"] <= full["model_latency_ms"]["max"]
+    assert full["cost_per_check_usd"] is None  # no price known in this test run
+    assert data["dataset"]["cases"] == report["case_count"]
+    assert data["limitations"] == report["limitations"]
+    for code in ("LEGACY-MARK", "select(Legacy)", "repo.get_by_id", "CouponRepository"):
+        assert code not in text
+
+    prices = json.loads((out / "prices.json").read_text(encoding="utf-8"))
+    assert prices["models"] == json.loads(
+        (PROJECT_ROOT / "eval" / "prices.json").read_text(encoding="utf-8"))["models"]
+
+
+def test_export_web_takes_good_evidence_from_the_audit_of_the_same_results(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval import export_web
+
+    results = _audit_results(repo, cases_file, tmp_path)
+    audited = _audited(results, tmp_path)
+    out = tmp_path / "web"
+    args = ["--results", str(results), "--out-dir", str(out)]
+    assert export_web.main([*args, "--audit", str(audited)]) == 0
+    data = json.loads((out / "evaluation.json").read_text(encoding="utf-8"))
+    table = json.loads(audited.read_text(encoding="utf-8"))["main_table"]
+    assert data["audited"] is True
+    for mode in data["modes"]:
+        expected = table[mode["id"]]["proven_good"] if mode["id"] in table else None
+        assert mode["proven_good"] == expected
+
+    # The worksheet is not a summary, and a summary of other results is refused.
+    before = (out / "evaluation.json").read_text(encoding="utf-8")
+    sheet = tmp_path / "audits" / results.name
+    assert export_web.main([*args, "--audit", str(sheet)]) == 1
+    other = tmp_path / "results" / "2026-01-02_1000.json"
+    other.write_text(results.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert export_web.main(["--results", str(other), "--out-dir", str(out),
+                            "--audit", str(audited)]) == 1
+    assert (out / "evaluation.json").read_text(encoding="utf-8") == before

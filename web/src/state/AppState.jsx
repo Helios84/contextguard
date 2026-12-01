@@ -158,6 +158,15 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
           const done = { ...check, status: 'done', result };
           liveChecks.set(check.id, done);
           replace(done);
+          // A fresh answer names the backend's current session; if the backend
+          // restarted since /api/health was read, take the new session id.
+          if (result.backend_session) {
+            setBackendState((state) =>
+              state.health && state.health.session !== result.backend_session
+                ? { ...state, health: { ...state.health, session: result.backend_session } }
+                : state,
+            );
+          }
           // A diff is summed up by the files it checked, not by its "diff --git" line.
           const files = inputType === 'diff' ? (result.files ?? []).map((file) => file.path) : [];
           setHistory((list) => [
@@ -225,24 +234,27 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
     setResultsView('findings');
   }, []);
 
-  // decision is 'accepted', 'dismissed', or null to undo.
+  // decision is 'accepted', 'dismissed', { decision, reason }, or null to undo.
   const decide = useCallback((checkId, findingId, decision) => {
     setDecisions((all) => ({ ...all, [checkId]: { ...all[checkId], [findingId]: decision } }));
   }, []);
 
   // Live mode: save the decision in the backend's decision log first, then show it.
+  // decision null is an undo; the log stays append-only, so it gets its own line.
   const decideLive = useCallback(
     async (check, findingIndex, decision, reason) => {
-      await backend.decide({
-        checkId: check.result.check_id,
-        findingIndex,
-        decision: decision === 'accepted' ? 'accept' : 'dismiss',
-        reason,
-      });
-      decide(check.id, String(findingIndex), decision);
+      const sent = decision === null ? 'undo' : decision === 'accepted' ? 'accept' : 'dismiss';
+      await backend.decide({ checkId: check.result.check_id, findingIndex, decision: sent, reason });
+      decide(check.id, String(findingIndex), decision === null ? null : { decision, reason: reason ?? null });
     },
     [decide],
   );
+
+  // Re-run: put an earlier check's code back into New check, on its tab.
+  const prepareRerun = useCallback((check) => {
+    setInputMode(check.inputType);
+    setDrafts((current) => ({ ...current, [check.inputType]: check.code }));
+  }, []);
 
   // The rule a decided finding belongs to, for the Evaluation summary.
   const ruleIdOf = useCallback(
@@ -288,6 +300,7 @@ export function AppStateProvider({ children, analyzeDelayMs = ANALYZE_DELAY_MS }
     decisions,
     decide,
     decideLive,
+    prepareRerun,
     ruleIdOf,
     toast,
     notify,

@@ -1,12 +1,10 @@
-// Three counters under the hero, and a short line on where snippets go.
+// Three small counters for the hero, and a short line on where code goes.
 import { ClipboardCheck, ListChecks, ScrollText } from 'lucide-react';
 
 function Stat({ icon: Icon, value, label }) {
   return (
     <div className="stats__item">
-      <span className="stats__icon">
-        <Icon size={17} aria-hidden="true" />
-      </span>
+      <Icon size={14} aria-hidden="true" className="stats__icon" />
       <strong>{value ?? '—'}</strong>
       <span className="stats__label">{label}</span>
     </div>

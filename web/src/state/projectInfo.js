@@ -6,7 +6,7 @@ import { REPOSITORIES } from '../data/mockData.js';
 import { useAppState } from './AppState.jsx';
 
 // "polarsource/polar" → "Polar"
-function shortName(repository) {
+export function shortName(repository) {
   const last = repository.split('/').pop() ?? repository;
   return last.charAt(0).toUpperCase() + last.slice(1);
 }

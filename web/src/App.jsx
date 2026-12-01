@@ -22,6 +22,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<NewCheck />} />
             <Route path="/results" element={<Results />} />
+            <Route path="/results/:checkId" element={<Results />} />
             <Route path="/rules" element={<Rules />} />
             <Route path="/history" element={<History />} />
             <Route path="/evaluation" element={<Evaluation />} />

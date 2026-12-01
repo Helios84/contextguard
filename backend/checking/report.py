@@ -75,9 +75,16 @@ def format_text(result: CheckResult) -> str:
             else "no lines"
         )
         out.append(f"  - {d.rule_id or '?'} {where}: {d.reason}")
+    t = result.timings_ms
     out.append(
-        f"Latency: {result.latency_ms / 1000:.1f} s   Tokens: {tokens}   "
-        f"Prompt SHA-256: {result.prompt_sha256[:16]}"
+        f"Total: {t.total / 1000:.1f} s   Model time: {result.latency_ms / 1000:.1f} s   "
+        f"Tokens: {tokens}   Prompt SHA-256: {result.prompt_sha256[:16]}"
+    )
+    out.append(
+        f"Steps (ms): input {t.input}, retrieval {t.retrieval} "
+        f"({result.retrieval_candidates} candidates), filter {t.filter} "
+        f"({len(result.evidence_filtered)} left out), references {t.references}, "
+        f"prompt {t.prompt}, model {t.model}, validation {t.validation}"
     )
     return "\n".join(out)
 

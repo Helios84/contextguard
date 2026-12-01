@@ -1,5 +1,6 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import EVALUATION from '../data/evaluation.json';
 import { goTo, renderApp } from './renderApp.jsx';
 
 describe('every screen renders', () => {
@@ -75,11 +76,35 @@ describe('History', () => {
 });
 
 describe('Evaluation', () => {
-  it('shows the three metrics as not yet measured', () => {
+  it('shows the exported evaluation run from evaluation.json, not mock metrics', () => {
     renderApp('/evaluation');
-    for (const name of ['Detection rate', 'False-alarm rate', 'Retrieval recall@5']) {
-      expect(screen.getByRole('region', { name }).textContent).toContain('—');
+    const app = EVALUATION.modes.find((mode) => mode.used_by_app);
+    expect(screen.getByRole('region', { name: 'Violations proven' }).textContent).toContain(
+      `${app.proven} / ${app.violation_cases}`,
+    );
+    expect(screen.getByRole('region', { name: 'False alarms' }).textContent).toContain(
+      `${app.clean_with_findings} / ${app.clean_cases}`,
+    );
+
+    // One table row per mode, with its numbers; the mode the app runs is marked.
+    const rows = screen.getAllByTestId('eval-mode');
+    expect(rows).toHaveLength(EVALUATION.modes.length);
+    EVALUATION.modes.forEach((mode, index) => {
+      expect(rows[index].textContent).toContain(mode.label);
+      expect(rows[index].textContent).toContain(`${mode.proven} / ${mode.violation_cases}`);
+    });
+    expect(within(rows[EVALUATION.modes.indexOf(app)]).getByText('what the app runs')).toBeTruthy();
+
+    const dataset = screen.getByRole('region', { name: 'Dataset' }).textContent;
+    expect(dataset).toContain(`${EVALUATION.dataset.cases} cases`);
+    expect(screen.getByRole('region', { name: 'Limitations' }).querySelectorAll('li')).toHaveLength(
+      EVALUATION.limitations.length,
+    );
+    expect(screen.getByText(new RegExp(`Source: ${EVALUATION.source.results}`))).toBeTruthy();
+
+    const text = document.body.textContent;
+    for (const gone of ['Retrieval recall', 'untouched pull requests', 'Sample data', 'not connected']) {
+      expect(text).not.toContain(gone);
     }
-    expect(screen.getByText(/Sample data, not connected to the evaluation results yet/)).toBeTruthy();
   });
 });

@@ -1,16 +1,25 @@
-// Results of a real check from the backend. States: running, error,
-// findings, and "No confident finding" when no finding survived validation.
-// A diff check shows its findings grouped by file, under each file's new
-// path and its hunks, with the added lines highlighted.
+// Results of a real check from the backend. States: running (the fixed steps
+// and a timer), error, and done: the summary bar with the verdict first, how
+// the check ran, the findings (or "No confident finding"), the checked input
+// collapsed, and "What Claude saw". A diff check shows its findings under
+// each file; hunks without findings stay collapsed.
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
+import { CheckProgress, CheckTimeline } from '../components/CheckSteps.jsx';
+import CodeLegend from '../components/CodeLegend.jsx';
 import CodePanel from '../components/CodePanel.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import LiveFindingCard from '../components/LiveFindingCard.jsx';
+import SummaryBar from '../components/SummaryBar.jsx';
+import WhatClaudeSaw from '../components/WhatClaudeSaw.jsx';
 import { useAppState } from '../state/AppState.jsx';
+import { decisionOf } from '../state/decisions.js';
+import { canRerun, checkPath, useRerun } from '../state/historyEntries.js';
+import { shortName, useProjectInfo } from '../state/projectInfo.js';
 import { formatTime, pluralize } from '../utils/format.js';
 
 const STATUS_LABELS = { added: 'New file', renamed: 'Renamed', modified: 'Modified' };
+const WHOLE_HUNK_MAX_LINES = 40;
 
 function snippetMarks(findings) {
   const marks = {};
@@ -24,19 +33,17 @@ function snippetMarks(findings) {
   return marks;
 }
 
-function hunkOf(file, line) {
-  return file.hunks.find((hunk) => hunk.start_line <= line && line <= hunk.end_line) ?? null;
+function inHunk(hunk, finding) {
+  return hunk.start_line <= finding.snippet_start_line && finding.snippet_start_line <= hunk.end_line;
 }
 
-// One changed file of a diff: its path, its hunks, and the findings on it.
+// One changed file of a diff: its path, then each hunk either as the finding
+// cards on it (the card shows the hunk) or collapsed when it has no finding.
 // `findings` holds { finding, index }, so decisions keep the result's order.
 function DiffFile({ file, findings, renderFinding }) {
-  const marks = snippetMarks(findings.map((item) => item.finding));
-  const added = new Set(
-    file.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.added).map((line) => line.number)),
-  );
-  const status =
-    file.status === 'renamed' && file.old_path ? `Renamed from ${file.old_path}` : STATUS_LABELS[file.status];
+  const added = new Set(file.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.added).map((line) => line.number)));
+  const status = file.status === 'renamed' && file.old_path ? `Renamed from ${file.old_path}` : STATUS_LABELS[file.status];
+  const loose = findings.filter((item) => !file.hunks.some((hunk) => inHunk(hunk, item.finding)));
   return (
     <section className="diff-file" aria-label={`File ${file.path}`}>
       <header className="diff-file__head">
@@ -45,21 +52,27 @@ function DiffFile({ file, findings, renderFinding }) {
           {status} · {pluralize(file.added_lines, 'added line')} · {pluralize(findings.length, 'finding')}
         </span>
       </header>
-      {file.hunks.map((hunk) => (
-        <CodePanel
-          key={hunk.start_line}
-          code={hunk.lines.map((line) => line.text).join('\n')}
-          firstLine={hunk.start_line}
-          title={`${file.path} · lines ${hunk.start_line}–${hunk.end_line} of the new file`}
-          marks={marks}
-          addedLines={added}
-        />
-      ))}
-      {findings.length > 0 && (
-        <div className="findings" aria-label={`Findings in ${file.path}`}>
-          {findings.map((item) => renderFinding(item, hunkOf(file, item.finding.snippet_start_line)))}
-        </div>
-      )}
+      {file.hunks.map((hunk) => {
+        const items = findings.filter((item) => inHunk(hunk, item.finding));
+        if (items.length) {
+          const whole = items.length === 1 && hunk.lines.length <= WHOLE_HUNK_MAX_LINES;
+          return items.map((item) => renderFinding(item, hunk, whole));
+        }
+        return (
+          <details key={hunk.start_line} className="fold fold--hunk">
+            <summary>
+              Lines {hunk.start_line}–{hunk.end_line} of the new file · no findings
+            </summary>
+            <CodePanel
+              code={hunk.lines.map((line) => line.text).join('\n')}
+              firstLine={hunk.start_line}
+              title={`${file.path} · lines ${hunk.start_line}–${hunk.end_line} of the new file`}
+              addedLines={added}
+            />
+          </details>
+        );
+      })}
+      {loose.map((item) => renderFinding(item, null, false))}
     </section>
   );
 }
@@ -68,7 +81,7 @@ function SkippedFiles({ skipped }) {
   if (!skipped?.length) return null;
   return (
     <section className="diff-skipped" aria-label="Skipped files">
-      <h2 className="finding__label">Not checked</h2>
+      <h2 className="section-label">Not checked</h2>
       <ul>
         {skipped.map((item) => (
           <li key={item.path}>
@@ -80,23 +93,12 @@ function SkippedFiles({ skipped }) {
   );
 }
 
-function RunDetails({ result }) {
-  const retrieved = result.evidence.filter((block) => block.source === 'retrieved').length;
-  const retrieval = result.retrieval ? `on (${pluralize(retrieved, 'similar chunk')})` : 'off';
-  return (
-    <footer className="run-details" aria-label="Check details">
-      <span>Model: {result.model}</span>
-      <span>Commit: {result.pinned_commit.slice(0, 7)}</span>
-      <span>Retrieval: {retrieval}</span>
-      <span>Latency: {(result.latency_ms / 1000).toFixed(1)} s</span>
-      <span>Dropped by validation: {result.dropped.length}</span>
-    </footer>
-  );
-}
-
 export default function LiveResults({ check }) {
   const navigate = useNavigate();
-  const { backend, decisions, decideLive } = useAppState();
+  const { backend, decisions, decideLive, notify } = useAppState();
+  const rerun = useRerun();
+  const project = useProjectInfo();
+  const projectName = shortName(project.repository);
   const { result } = check;
   const ruleCount = result?.rules_checked ?? backend.health?.rules_checked ?? 0;
   const repoLabel = result?.repo_label ?? backend.health?.repo_label ?? check.repo;
@@ -104,25 +106,37 @@ export default function LiveResults({ check }) {
   const snippetLines = check.code.split('\n');
   const findings = result?.findings ?? [];
   const indexed = findings.map((finding, index) => ({ finding, index }));
+  const session = backend.health?.session;
+  // A check from an earlier backend session: the backend no longer knows its id.
+  const stale = Boolean(session && result && result.backend_session !== session);
+  const onRerun = canRerun(check) ? () => rerun(check) : null;
 
-  const renderFinding = ({ finding, index }, hunk = null) => (
+  async function copyLink() {
+    const url = `${window.location.origin}${checkPath(check.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Link copied. It opens this check in this browser, where its History is kept.');
+    } catch {
+      notify(`Copying is not available here. The link is ${url}`);
+    }
+  }
+
+  const renderFinding = ({ finding, index }, hunk = null, wholeHunk = false) => (
     <LiveFindingCard
       key={`${finding.path ?? ''}:${finding.rule_id}:${finding.snippet_start_line}:${index}`}
       finding={finding}
       snippetLines={snippetLines}
       hunk={hunk}
-      repoLabel={repoLabel}
-      decision={decisions[check.id]?.[String(index)]}
+      wholeHunk={wholeHunk}
+      project={projectName}
+      repoUrl={result.repo_url ?? backend.health?.repo_url ?? null}
+      commit={result.pinned_commit}
+      decision={decisionOf(decisions[check.id]?.[String(index)])}
+      stale={stale}
       onDecide={(decision, reason) => decideLive(check, index, decision, reason)}
+      onRerun={onRerun}
     />
   );
-
-  let summary;
-  if (check.status === 'running') summary = `Checking against ${ruleCount} project rules…`;
-  else if (check.status === 'error') summary = 'Check did not run · no rules were checked';
-  else {
-    summary = `Checked against ${ruleCount} project rules · ${pluralize(findings.length, 'finding')} · ${(result.latency_ms / 1000).toFixed(1)} s`;
-  }
 
   const files = isDiff && result?.files ? ` · ${pluralize(result.files.length, 'file')} checked` : '';
 
@@ -130,18 +144,13 @@ export default function LiveResults({ check }) {
     <div className="page">
       <header className="page__header">
         <h1>Results</h1>
-        <p className="results-summary" aria-live="polite">{summary}</p>
         <p className="page__meta">
           {isDiff ? 'Diff' : 'Snippet'}
           {files} · {repoLabel} · {formatTime(check.ranAt)}
         </p>
       </header>
 
-      {check.status === 'running' && (
-        <EmptyState title="Checking" icon={<span className="spinner" aria-hidden="true" />}>
-          <p>Retrieving similar code from {repoLabel}, then checking the rules with the model…</p>
-        </EmptyState>
-      )}
+      {check.status === 'running' && <CheckProgress check={check} ruleCount={ruleCount} project={projectName} />}
 
       {check.status === 'error' && (
         <EmptyState
@@ -149,27 +158,41 @@ export default function LiveResults({ check }) {
           title="Check did not run"
           icon={<TriangleAlert size={28} aria-hidden="true" />}
           action={
-            <button type="button" className="button button--primary" onClick={() => navigate('/')}>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => (onRerun ? onRerun() : navigate('/'))}
+            >
               Back to New check
             </button>
           }
         >
           <p role="alert">{check.error}</p>
+          <p className="muted">No rules were checked. Your code is still in New check.</p>
         </EmptyState>
       )}
 
       {check.status === 'done' && (
         <>
-          {!isDiff && <CodePanel code={check.code} title="Checked snippet" marks={snippetMarks(findings)} />}
+          <SummaryBar
+            result={result}
+            onNewCheck={() => navigate('/')}
+            onRerun={onRerun}
+            onCopyLink={copyLink}
+          />
+          <CheckTimeline result={result} project={projectName} />
 
           {findings.length === 0 && (
             <EmptyState title="No confident finding." icon={<ShieldCheck size={28} aria-hidden="true" />}>
               <p>Checked against {ruleCount} project rules. Other issues are not covered.</p>
               <p className="muted">
                 ContextGuard reports a finding only when it can cite a rule and an example from this repository.
+                See what Claude was shown below.
               </p>
             </EmptyState>
           )}
+
+          {findings.length > 0 && <CodeLegend project={projectName} diff={isDiff} />}
 
           {isDiff ? (
             <>
@@ -186,17 +209,24 @@ export default function LiveResults({ check }) {
               <SkippedFiles skipped={result.skipped} />
             </>
           ) : (
-            findings.length > 0 && (
-              <section className="findings" aria-label="Findings">
-                {indexed.map((item) => renderFinding(item))}
-              </section>
-            )
+            <>
+              {findings.length > 0 && (
+                <section className="findings" aria-label="Findings">
+                  {indexed.map((item) => renderFinding(item))}
+                </section>
+              )}
+              <details className="fold">
+                <summary>Show full snippet ({pluralize(snippetLines.length, 'line')})</summary>
+                <CodePanel code={check.code} title="Checked snippet" marks={snippetMarks(findings)} />
+              </details>
+            </>
           )}
+
+          <WhatClaudeSaw result={result} project={projectName} />
 
           <p className="scope-note">
             Only the {ruleCount} rules listed on <Link to="/rules">Rules</Link> are checked. Other issues are not covered.
           </p>
-          <RunDetails result={result} />
         </>
       )}
     </div>

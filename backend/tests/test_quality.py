@@ -345,13 +345,22 @@ class LegacySearcher:
         return legacy_first(query, k)
 
 
-def test_api_response_shape_is_unchanged(repo: Repository, tmp_path: Path) -> None:  # noqa: F811
+def test_api_response_lists_filtered_chunks_without_their_code(
+    repo: Repository, tmp_path: Path  # noqa: F811
+) -> None:
     env = Env(with_signals(repo), tmp_path, searcher=LegacySearcher())
     plain = Env(repo, tmp_path / "plain", searcher=LegacySearcher())
     data, before = env.check().json(), plain.check().json()
-    assert "evidence_filtered" not in data
-    assert set(data) == set(before)
+    assert set(data) == set(before)  # the same fields with or without a filtered chunk
+    assert before["evidence_filtered"] == []
+    [left_out] = data["evidence_filtered"]
+    assert (left_out["path"], left_out["start_line"], left_out["end_line"], left_out["rank"]) == (
+        "shop/legacy/service.py", 4, 5, 1)
+    assert [m["rule_id"] for m in left_out["matches"]] == ["Q1"]
+    assert "select(Legacy)" not in json.dumps(data["evidence_filtered"])  # never its code
+    assert data["retrieval_candidates"] == 2
     assert [b["path"] for b in data["evidence"] if b["source"] == "retrieved"] == [
         "shop/order/service.py"]
     log = json.loads(env.check_log.read_text(encoding="utf-8"))
     assert log["evidence_filtered"][0]["rule_ids"] == ["Q1"]
+    assert (log["retrieval_candidates"], log["filtered_count"]) == (2, 1)

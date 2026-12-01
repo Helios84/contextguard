@@ -155,11 +155,17 @@ python -m eval.audit worksheet --results eval/results/<stamp>.json   # writes ev
 python -m eval.audit summary --results eval/results/<stamp>.json     # writes <stamp>_audited.json and .md
 ```
 
+- **Evaluation page.** The web app's Evaluation page shows one exported run, in live and mock mode. After a new run, update it with one command (add `--audit eval/results/<stamp>_audited.json` if the run was audited). It writes `web/src/data/evaluation.json`, plus `web/src/data/prices.json`, the price table used for the "est." cost of a check:
+
+```
+python -m eval.export_web --results eval/results/<stamp>.json
+```
+
 ## Tests
 
 ```
-python -m pytest backend    # 259 passed, 1 skipped
-cd web && npm test          # 64 passed
+python -m pytest backend    # 266 passed, 1 skipped
+cd web && npm test          # 81 passed
 ```
 
 The backend tests use fake models and tiny fake repositories, so they need no API key, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.

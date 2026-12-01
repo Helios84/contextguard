@@ -1,29 +1,60 @@
-// Past checks, newest first: mock entries plus every check run in this session.
+// Past checks, newest first: mock entries plus every check run in this session
+// (live mode: also the checks saved in this browser). Each row is named by
+// what was checked ("Snippet · GiftCardService"), tagged with its result and
+// decisions, and can be opened or re-run.
 import { History as HistoryIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import DemoControls from '../components/DemoControls.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import { INPUT_TYPE_LABELS } from '../data/mockData.js';
 import { useAppState } from '../state/AppState.jsx';
-import { countDecisions, useOpenEntry } from '../state/historyEntries.js';
+import { canRerun, countDecisions, useOpenEntry, useRerun } from '../state/historyEntries.js';
+import { checkTitle, resultTags } from '../utils/checkTitle.js';
 import { formatTime } from '../utils/format.js';
+
+function ResultTags({ entry }) {
+  return (
+    <span className="tags">
+      {resultTags(entry).map((tag) => (
+        <span key={tag} className={`tag ${tag === 'No confident finding' ? 'tag--clean' : 'tag--violation'}`}>
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function DecisionTags({ accepted, dismissed }) {
+  if (!accepted && !dismissed) return <span className="muted">—</span>;
+  return (
+    <span className="tags">
+      {accepted > 0 && (
+        <span className="tag tag--accepted">
+          Accepted <span data-testid="accepted-count">{accepted}</span>
+        </span>
+      )}
+      {dismissed > 0 && (
+        <span className="tag tag--dismissed">
+          Dismissed <span data-testid="dismissed-count">{dismissed}</span>
+        </span>
+      )}
+    </span>
+  );
+}
 
 export default function History() {
   const navigate = useNavigate();
   const { history, decisions, clearHistory, isLive } = useAppState();
   const view = useOpenEntry();
-
-  // In live mode, checks that did not go through the backend are mock data.
-  const inputLabel = (entry) =>
-    isLive && !entry.check?.live
-      ? `${INPUT_TYPE_LABELS[entry.inputType]} · Demo data`
-      : INPUT_TYPE_LABELS[entry.inputType];
+  const rerun = useRerun();
 
   return (
     <div className="page">
       <header className="page__header">
         <h1>History</h1>
-        <p className="page__subtitle">Every check and the decisions made on its findings.</p>
+        <p className="page__subtitle">
+          Every check and the decisions made on its findings.
+          {isLive && ' Kept in this browser only.'}
+        </p>
       </header>
 
       {history.length === 0 ? (
@@ -40,33 +71,42 @@ export default function History() {
         </EmptyState>
       ) : (
         <div className="panel panel--flush panel--table">
-          <table className="table">
+          <table className="table table--history">
             <thead>
               <tr>
                 <th scope="col">Time</th>
-                <th scope="col">Input</th>
-                <th scope="col">Checked code</th>
-                <th scope="col" className="num">Findings</th>
-                <th scope="col" className="num">Accepted</th>
-                <th scope="col" className="num">Dismissed</th>
+                <th scope="col">Check</th>
+                <th scope="col">Result</th>
+                <th scope="col">Decisions</th>
                 <th scope="col"><span className="visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {history.map((entry) => {
                 const { accepted, dismissed } = countDecisions(entry, decisions);
+                const demo = isLive && !entry.check?.live;
                 return (
                   <tr key={entry.id} data-testid="history-row">
-                    <td>{formatTime(entry.time)}</td>
-                    <td>{inputLabel(entry)}</td>
-                    <td className="table__wrap"><code className="table__code">{entry.summary}</code></td>
-                    <td className="num">{entry.findings === 0 ? 'No finding' : entry.findings}</td>
-                    <td className="num" data-testid="accepted-count">{accepted}</td>
-                    <td className="num" data-testid="dismissed-count">{dismissed}</td>
-                    <td className="num">
+                    <td className="table__time">{formatTime(entry.time)}</td>
+                    <td className="table__wrap">
+                      <span className="history__title">{checkTitle(entry)}</span>
+                      {demo && <span className="history__demo"> · Demo data</span>}
+                    </td>
+                    <td className="table__wrap">
+                      <ResultTags entry={entry} />
+                    </td>
+                    <td>
+                      <DecisionTags accepted={accepted} dismissed={dismissed} />
+                    </td>
+                    <td className="num table__actions">
                       <button type="button" className="button button--text" onClick={() => view(entry)}>
                         View
                       </button>
+                      {canRerun(entry.check) && (
+                        <button type="button" className="button button--text" onClick={() => rerun(entry.check)}>
+                          Re-run
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
