@@ -1,5 +1,5 @@
 // Layout: the sidebar, the top bar, the current screen, and the toast.
-import { Navigate, Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router';
 import OfflineBanner from './components/OfflineBanner.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Toast from './components/Toast.jsx';
@@ -7,6 +7,7 @@ import Topbar from './components/Topbar.jsx';
 import Evaluation from './pages/Evaluation.jsx';
 import History from './pages/History.jsx';
 import NewCheck from './pages/NewCheck.jsx';
+import NotFound from './pages/NotFound.jsx';
 import Results from './pages/Results.jsx';
 import Rules from './pages/Rules.jsx';
 
@@ -26,7 +27,7 @@ export default function App() {
             <Route path="/rules" element={<Rules />} />
             <Route path="/history" element={<History />} />
             <Route path="/evaluation" element={<Evaluation />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </main>
       </div>

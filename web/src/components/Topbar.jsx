@@ -1,5 +1,5 @@
 // Top bar: where you are (project › page), the connection state in live mode,
-// the theme switch, and in mock mode an honest "Demo · mock data" badge.
+// the theme switch, and in mock mode an honest "Demo · saved results" badge.
 import { ChevronRight, Moon, Sun } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useAppState } from '../state/AppState.jsx';
@@ -28,7 +28,7 @@ export default function Topbar() {
   const { theme, toggleTheme } = useTheme();
   const connection = CONNECTION[backend.status];
   const nextTheme = theme === 'dark' ? 'light' : 'dark';
-  const page = PAGE_NAMES[pathname] ?? (pathname.startsWith('/results/') ? 'Results' : 'New check');
+  const page = PAGE_NAMES[pathname] ?? (pathname.startsWith('/results/') ? 'Results' : 'Page not found');
 
   return (
     <header className="topbar">
@@ -59,7 +59,7 @@ export default function Topbar() {
         {backend.status === 'mock' && (
           <>
             <span className="topbar__divider" aria-hidden="true" />
-            <span className="badge badge--demo">Demo · mock data</span>
+            <span className="badge badge--demo">Demo · saved results</span>
           </>
         )}
       </div>

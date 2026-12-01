@@ -39,8 +39,11 @@ describe('mock mode (the default, and the Vercel site)', () => {
   it('never calls the network while using every screen, the pull request tab included', async () => {
     renderApp('/');
     // The honest badge in the top bar (the sidebar status says the same).
-    expect(within(screen.getByRole('banner')).getByText('Demo · mock data')).toBeTruthy();
+    // Every demo label uses the same wording; "mock data" is gone.
+    expect(within(screen.getByRole('banner')).getByText('Demo · saved results')).toBeTruthy();
+    expect(within(screen.getByRole('complementary')).getByText('Demo · saved results')).toBeTruthy();
     expect(screen.getByText(/Saved results of a real run on Nov 30, 2026\. Nothing is sent\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/mock data/i);
 
     await runSampleCheck();
     const card = screen.getAllByRole('article')[0];

@@ -1,9 +1,15 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DEMO_PULL_REQUESTS } from '../api/demoBackend.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import DEMO from '../data/demo.json';
 import EVALUATION from '../data/evaluation.json';
 import { goTo, renderApp } from './renderApp.jsx';
+
+// The evaluation write-up; the page must show its numbers exactly as written there.
+// The tests run from web/, so the docs folder is one level up.
+const DOCS = readFileSync(resolve(process.cwd(), '..', 'docs', 'evaluation.md'), 'utf8');
 
 describe('every screen renders', () => {
   it.each([
@@ -49,8 +55,11 @@ describe('New check', () => {
     fireEvent.click(tab);
     expect(screen.getByTestId('pr-demo').textContent).toBe(DEMO_PULL_REQUESTS);
     expect(screen.queryAllByTestId('pr-row')).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    expect(screen.getByRole('alert').textContent).toContain('available in live mode only');
+    // Nothing can run here in the demo, so Run check is off and the hint says why.
+    expect(screen.getByRole('button', { name: 'Run check' }).disabled).toBe(true);
+    expect(screen.getByTestId('run-hint').textContent).toBe(
+      'Pull request checks run in live mode only. The demo sends nothing.',
+    );
   });
 });
 
@@ -84,15 +93,37 @@ describe('History', () => {
 });
 
 describe('Evaluation', () => {
+  it('puts the headline numbers first, written exactly as in docs/evaluation.md', () => {
+    renderApp('/evaluation');
+    const headline = screen.getByTestId('eval-headline');
+    const tile = (name) => within(headline).getByRole('region', { name }).textContent;
+    expect(tile('Detection rate')).toContain('98.6% (98.0–100%)');
+    expect(tile('False-alarm rate')).toContain('14.0% (10.5–15.8%)');
+    expect(tile('False-alarm rate')).toContain('19 clean and tricky clean cases');
+    expect(tile('F1, all rules')).toContain('95.7%');
+    expect(tile('Time per check')).toContain('2.31 s / 3.99 s');
+    expect(tile('Cost per check')).toContain('$0.0165');
+    // The same strings are in the docs, so the site and the docs cannot drift apart.
+    for (const value of ['98.6%', '98.0–100%', '14.0%', '10.5–15.8%', '95.7%', '2.31 s', '3.99 s', '$0.0165']) {
+      expect(DOCS).toContain(value);
+    }
+  });
+
+  it('folds the method and the limitations away, and keeps this browser’s decisions apart', () => {
+    renderApp('/evaluation');
+    const method = screen.getByRole('group', { name: 'How the numbers were measured' });
+    const limits = screen.getByRole('group', { name: 'Limitations' });
+    expect(method.open).toBe(false);
+    expect(limits.open).toBe(false);
+    expect(within(limits).getByText(`Limitations (${EVALUATION.limitations.length})`)).toBeTruthy();
+    const session = screen.getByRole('region', { name: 'Your decisions in this browser' });
+    expect(within(session).getByTestId('session-note').textContent).toContain('Not part of the evaluation above');
+    expect(within(session).getByTestId('session-note').textContent).toContain('kept in this page’s memory only');
+  });
+
   it('shows the exported evaluation run from evaluation.json, not mock metrics', () => {
     renderApp('/evaluation');
     const app = EVALUATION.modes.find((mode) => mode.used_by_app);
-    expect(screen.getByRole('region', { name: 'Violations proven' }).textContent).toContain(
-      `${app.proven} / ${app.violation_cases}`,
-    );
-    expect(screen.getByRole('region', { name: 'False alarms' }).textContent).toContain(
-      `${app.clean_with_findings} / ${app.clean_cases}`,
-    );
 
     // One table row per mode, with its numbers; the mode the app runs is marked.
     const rows = screen.getAllByTestId('eval-mode');
@@ -105,7 +136,7 @@ describe('Evaluation', () => {
 
     const dataset = screen.getByRole('region', { name: 'Dataset' }).textContent;
     expect(dataset).toContain(`${EVALUATION.dataset.cases} cases`);
-    expect(screen.getByRole('region', { name: 'Limitations' }).querySelectorAll('li')).toHaveLength(
+    expect(screen.getByRole('group', { name: 'Limitations' }).querySelectorAll('li')).toHaveLength(
       EVALUATION.limitations.length,
     );
     expect(screen.getByText(new RegExp(`Source: ${EVALUATION.source.results}`))).toBeTruthy();
@@ -125,8 +156,10 @@ describe('Evaluation', () => {
     expect(section.textContent).toContain(`${full.stability.same_verdict} / ${full.stability.cases}`);
     const rows = within(section).getAllByTestId('eval-rule');
     expect(rows).toHaveLength(EVALUATION.rule_ids.length + 1);
-    expect(rows[rows.length - 1].textContent).toContain('All rules');
-    const f1 = full.finding_scores.overall.f1.mean;
-    expect(rows[rows.length - 1].textContent).toContain(`${Math.round(f1 * 100)}%`);
+    // One decimal and "100%", as in the docs' per-rule table.
+    expect(rows[0].textContent).toBe('R191.7%100%95.7%');
+    expect(rows[rows.length - 1].textContent).toBe('All rules93.0%98.6%95.7%');
+    expect(DOCS).toContain('91.7% / 100% / 95.7%');
+    expect(DOCS).toContain('93.0% / 98.6% / 95.7%');
   });
 });

@@ -198,7 +198,7 @@ python -m eval.export_web --results eval/results/<stamp>.json
 
 ```
 python -m pytest backend    # 310 passed, 1 skipped
-cd web && npm test          # 105 passed
+cd web && npm test          # 111 passed
 ```
 
 The backend tests use fake models, a fake GitHub and tiny fake repositories, so they need no API key, no network, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.

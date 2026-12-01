@@ -7,8 +7,10 @@
 // shows all of it instead of a few lines around the finding.
 import { useState } from 'react';
 import CodePanel from './CodePanel.jsx';
+import { ExternalLink } from 'lucide-react';
 import RepoPath from './RepoPath.jsx';
 import { lineRange, pathLines } from '../utils/format.js';
+import { githubUrl } from '../utils/links.js';
 
 const CONTEXT_LINES = 2;
 const SOURCE_LABELS = { reference: 'Reference example (rules.json)', retrieved: 'Retrieved by search' };
@@ -33,9 +35,9 @@ function excerpt(lines, firstLine, start, end, context = CONTEXT_LINES) {
   return { code: lines.slice(from - firstLine, to - firstLine + 1).join('\n'), firstLine: from };
 }
 
-// The demo data never holds project code (see api/demoBackend.js): the path then
-// links to the cited lines on GitHub instead.
-export const NO_CODE_NOTE = 'The demo does not store project code. Open the cited lines on GitHub at the pinned commit.';
+// The demo data never holds project code (see api/demoBackend.js): the card then
+// links to the cited lines on GitHub at the pinned commit instead.
+export const NO_CODE_NOTE = 'The demo does not store project code.';
 
 function EvidenceCard({ item, repoUrl, commit }) {
   const { block } = item;
@@ -48,10 +50,18 @@ function EvidenceCard({ item, repoUrl, commit }) {
     </div>
   );
   if (!Array.isArray(block.lines)) {
+    const href = githubUrl(repoUrl, commit, block.path, item.start_line, item.end_line);
     return (
       <li className="evidence evidence--live">
         {meta}
-        <p className="muted evidence__no-code">{NO_CODE_NOTE}</p>
+        <div className="evidence__no-code">
+          <span className="muted">{NO_CODE_NOTE}</span>
+          {href && (
+            <a className="button button--secondary button--small" href={href} target="_blank" rel="noopener noreferrer">
+              Open the cited lines on GitHub <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          )}
+        </div>
       </li>
     );
   }

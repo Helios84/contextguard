@@ -18,6 +18,17 @@ export function formatDay(iso) {
   return match ? `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}` : 'an unknown date';
 }
 
+// "just now", "5 min ago", "3 h ago", "Yesterday", or "Nov 30" for older dates.
+export function formatRelative(date, now = new Date()) {
+  const minutes = Math.floor((now - date) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (date >= startOfToday) return `${Math.floor(minutes / 60)} h ago`;
+  if (date >= new Date(startOfToday - 24 * 60 * 60 * 1000)) return 'Yesterday';
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export function pluralize(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }

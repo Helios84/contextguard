@@ -181,7 +181,9 @@ def full_mode_summary(results: dict[str, Any]) -> dict[str, Any] | None:
     if not full:
         return None
     ops = full["operational"]
-    total = ops["latency_ms"]["steps"]["total"]
+    # The time of each whole check, as docs/evaluation.md reports it (p50 2.31 s for
+    # the run of 2026-11-30), so the page and the docs show the same numbers.
+    total = ops["latency_ms"]["check_wall"]
     st = full["stability"]
     return {
         "runs": len(full["runs"]),

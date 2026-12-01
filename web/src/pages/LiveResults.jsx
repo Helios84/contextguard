@@ -47,8 +47,11 @@ function PullRequestTitle({ pr }) {
 function DemoNote({ result }) {
   return (
     <p className="demo-label" data-testid="demo-note">
-      <Badge tone="warning">Demo · mock data</Badge> Saved result of a real check on {formatDay(result.demo?.ran_at)}{' '}
-      ({result.demo?.results}). Nothing was sent; project code is linked, not stored.
+      <Badge tone="warning">Demo · saved results</Badge>
+      <span>
+        Saved result of a real check on {formatDay(result.demo?.ran_at)} ({result.demo?.results}). Nothing was sent;
+        project code is linked, not stored.
+      </span>
     </p>
   );
 }
@@ -182,7 +185,8 @@ export default function LiveResults({ check }) {
         {isPr && check.pr && <PullRequestTitle pr={check.pr} />}
         <p className="page__meta">
           {INPUT_LABELS[check.inputType] ?? 'Check'}
-          {files} · {repoLabel} · {formatTime(check.ranAt)}
+          {files} · {repoLabel} ·{' '}
+          {check.demo && result?.demo ? `saved run of ${formatDay(result.demo.ran_at)}` : formatTime(check.ranAt)}
         </p>
         {check.demo && result && <DemoNote result={result} />}
       </header>

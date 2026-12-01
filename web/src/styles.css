@@ -149,6 +149,8 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 
 .page { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .page__header { display: grid; gap: 6px; }
+.page__header--actions { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.page__header-text { display: grid; gap: 6px; min-width: 0; flex: 1 1 420px; }
 .page__header h1 { font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -0.8px; }
 .page__header--section { padding-top: 4px; }
 .page__header--section h1 { font-size: 20px; letter-spacing: -0.5px; }
@@ -162,6 +164,9 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
   border-radius: var(--radius);
   padding: 22px;
   display: grid;
+  /* One column that may shrink below its content's width: a long select or a
+     code line then scrolls or wraps inside the panel instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 .panel--flush { padding: 0; overflow: hidden; }
@@ -225,25 +230,47 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 }
 .nav__link--active .nav__count { border-color: var(--accent-border); color: var(--accent); }
 
-.recent { margin-top: 37px; min-height: 0; }
-.recent__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+/* Recent checks take the space between the navigation and the bottom blocks and
+   scroll inside it; they never push into or overlap the blocks below. */
+.recent {
+  margin-top: 30px; flex: 1 1 auto;
+  /* Never squeezed to nothing: on a very short window the whole sidebar scrolls instead. */
+  min-height: 112px; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.recent__list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px;
+  min-height: 0; overflow-y: auto;
+}
 .recent__item {
   width: 100%;
-  display: flex; align-items: center; gap: 9px;
-  padding: 8px 11px;
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 5px 10px;
   border: 0; border-radius: 6px;
   background: none;
   color: var(--text-muted);
-  font-family: var(--font-mono); font-size: 11.5px;
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .recent__item:hover { background: var(--hover); color: var(--text); }
-.recent__icon { color: var(--code-file); }
-.recent__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent__icon { flex-shrink: 0; margin-top: 2px; color: var(--code-file); }
+.recent__body { display: grid; min-width: 0; gap: 2px; }
+.recent__text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; font-weight: 500; color: var(--text);
+}
+.recent__meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--text-faint); white-space: nowrap; }
+.recent__verdict { overflow: hidden; text-overflow: ellipsis; }
+.recent__when { margin-left: auto; flex-shrink: 0; }
+.recent__dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; }
+.recent__dot--violation { background: var(--red); }
+.recent__dot--clean { background: var(--accent); }
+.recent__all { flex-shrink: 0; align-self: flex-start; margin: 4px 10px 0; font-size: 12px; color: var(--accent); }
 .recent__empty { padding: 6px 12px; color: var(--text-faint); font-size: 12px; line-height: 1.7; }
 
-.sidebar__bottom { margin-top: auto; padding-top: 30px; }
+.sidebar__bottom { flex-shrink: 0; margin-top: auto; padding-top: 24px; }
 
 .scope-status {
   display: flex; align-items: center; gap: 10px;
@@ -344,13 +371,6 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
   font-weight: 500;
 }
 .button--text:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.button--demo {
-  min-height: 30px;
-  background: transparent; color: var(--text-muted);
-  border-color: var(--border-strong);
-  padding: 5px 12px; font-size: 12px; font-weight: 500;
-}
-.button--demo:hover:not(:disabled) { color: var(--text); border-color: var(--text-faint); }
 .button:disabled { opacity: 0.48; cursor: not-allowed; }
 .button-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -370,40 +390,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .badge--warning { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
 .badge--success { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
 
-/* ---------- Hero (New check) ---------- */
-
-/* Short on purpose: on a 1440x900 screen the editor and Run check stay visible. */
-.hero {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 13px;
-}
-.hero--short {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px 32px;
-  padding: 18px 24px;
-}
-.hero__copy { display: grid; gap: 5px; }
-.eyebrow {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 11px; font-weight: 650; letter-spacing: 1.5px;
-  color: var(--accent);
-}
-.eyebrow > span { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.hero__title { font-size: 25px; font-weight: 650; line-height: 1.15; letter-spacing: -0.9px; color: var(--text); }
-.hero__subtitle { max-width: 560px; font-size: 13px; line-height: 1.6; color: var(--text-muted); }
-.hero__side { display: grid; gap: 12px; justify-items: end; }
-.hero--line {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px;
-  padding: 10px 18px;
-}
-.hero__line { font-size: 13px; color: var(--text-muted); }
-.hero__line strong { color: var(--text); font-weight: 650; }
-.hero--line .stats__note { display: none; }
-
-/* ---------- Stats (inside the hero) ---------- */
+/* ---------- Stats (New check card) ---------- */
 
 .stats { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 16px; }
 .stats__item { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
@@ -416,7 +403,9 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 
 .check-panel { gap: 16px; }
 .check-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
-.check-head__title { display: grid; gap: 2px; }
+.check-head__title { display: grid; gap: 2px; min-width: 0; }
+.check-head .stats { justify-content: flex-start; margin-top: 8px; }
+.check-head .stats__note { text-align: left; }
 .check-head__title h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.5px; line-height: 1.25; }
 .check-head__title .page__subtitle { font-size: 13px; line-height: 1.5; }
 .check-head__repo { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
@@ -462,7 +451,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .editor { border: 1px solid var(--code-border); border-radius: 9px; background: var(--code-bg); }
 .editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .editor__toolbar {
-  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px;
   padding: 5px 8px 5px 14px;
   border-radius: 8px 8px 0 0;
   background: var(--code-bar);
@@ -549,7 +538,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .sample-menu__item:focus-visible { background: #ffffff12; outline: none; }
 .sample-menu__tag { color: var(--code-cited-text); font-weight: 600; }
 
-.pr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow-y: auto; }
+.pr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 340px; overflow-y: auto; }
 .pr {
   display: flex; align-items: stretch;
   background: var(--surface);
@@ -589,7 +578,14 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .pr-files { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 .pr-files code { overflow-wrap: anywhere; }
 .pr-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 4px 0 0; font-weight: 600; }
-.evidence__no-code, .saw-block__no-code { margin: 8px 0 0; font-size: 12px; }
+.saw-block__no-code { margin: 8px 0 0; font-size: 12px; }
+.evidence__no-code {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
+  margin-top: 12px; padding: 12px 14px;
+  border: 1px dashed var(--border); border-radius: 8px;
+  font-size: 12px;
+}
+.button--small { display: inline-flex; align-items: center; gap: 6px; min-height: 0; padding: 6px 12px; font-size: 12px; text-decoration: none; }
 
 .notice {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px;
@@ -602,31 +598,6 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .notice--warning { background: var(--amber-soft); border-color: var(--amber-border); }
 .notice--info { background: var(--accent-soft); border-color: var(--accent-border); }
 .notice .button { flex-shrink: 0; }
-
-/* ---------- Demo controls ---------- */
-
-.demo-controls {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 10px 14px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 9px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.demo-controls__label { font-size: 10px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: var(--text-faint); }
-.demo-controls__body { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.demo-controls__name { color: var(--text-muted); }
-.demo-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-
-.segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border-strong); border-radius: var(--radius-small); overflow: hidden; }
-.segmented__option {
-  background: transparent; border: none; border-right: 1px solid var(--border);
-  padding: 5px 12px; font-size: 12px; color: var(--text-muted); cursor: pointer;
-}
-.segmented__option:last-child { border-right: none; }
-.segmented__option:hover { color: var(--text); background: var(--hover); }
-.segmented__option--active,
-.segmented__option--active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 /* ---------- Code panels ---------- */
 
@@ -759,7 +730,8 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .dismiss-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; width: 100%; }
 .dismiss-form__field { flex: 1; min-width: 220px; }
 
-.demo-label { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 13px; }
+.demo-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.demo-label > span { flex: 1 1 280px; min-width: 0; }
 
 /* ---------- Empty, loading and error states ---------- */
 
@@ -824,6 +796,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 /* ---------- History ---------- */
 
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th.table__nowrap { white-space: nowrap; } /* two short lines, never four */
 .table th {
   text-align: left;
   font-size: 11px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase;
@@ -850,8 +823,23 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .metric__name { font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .metric__value { font-size: 30px; font-weight: 650; line-height: 1.1; letter-spacing: -1px; color: var(--text); font-variant-numeric: tabular-nums; }
 .metric__description { font-size: 13px; color: var(--text-faint); line-height: 1.6; }
+.metric__range { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
 
-.session { gap: 16px; }
+/* The five headline numbers of Evaluation. */
+.metric-grid--five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.metric-grid--five .metric { padding: 18px; }
+.metric-grid--five .metric__value { font-size: 24px; letter-spacing: -0.6px; }
+@media (max-width: 1280px) {
+  .metric-grid--five { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.eval-notes > summary { font-size: 14px; font-weight: 600; }
+.eval-notes__body { display: grid; gap: 10px; padding: 14px 18px 16px; font-size: 13px; line-height: 1.6; color: var(--text-muted); }
+.eval-notes__body p { margin: 0; }
+ul.eval-notes__body { padding-left: 36px; }
+
+/* "Your decisions in this browser": local, not part of the evaluation, so it looks different. */
+.session { gap: 16px; margin-top: 12px; background: transparent; border-style: dashed; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 20px 48px; margin: 0; }
 .stat dt { font-size: 12px; color: var(--text-faint); }
 .stat dd { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.6px; }
@@ -1153,8 +1141,6 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 }
 
 @media (max-width: 760px) {
-  .hero--short { grid-template-columns: 1fr; }
-  .hero__side { justify-items: start; }
   .stats { justify-content: flex-start; }
   .stats__note { text-align: left; }
   .metric-grid { grid-template-columns: 1fr; }
@@ -1177,11 +1163,10 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
   .main { padding: 20px 16px 40px; }
   .page { gap: 20px; }
   .page__header h1 { font-size: 22px; }
-  .hero--short { padding: 16px; }
-  .hero__title { font-size: 22px; }
   .check-head__repo,
   .field--inline { width: 100%; }
-  .field--inline .select { flex: 1; min-width: 0; }
+  .field--inline { flex-wrap: wrap; }
+  .field--inline .select { flex: 1 1 100%; min-width: 0; }
   .summary { padding: 16px; }
   .summary__verdict { font-size: 19px; }
   .finding__title { font-size: 16px; }
@@ -1198,6 +1183,7 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
   .pr__pick { grid-template-columns: 48px 1fr; }
   .pr-picker__search .input { min-width: 0; }
   .finding { padding: 16px; }
+  .finding__sep { display: none; } /* the rule name wraps under its id; a lone "·" would hang */
   .finding__explanation { font-size: 14px; }
   .evidence__meta { margin-left: 0; }
   .code-panel__body { font-size: 12px; }

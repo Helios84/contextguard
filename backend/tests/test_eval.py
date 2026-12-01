@@ -1496,6 +1496,9 @@ def test_export_web_reads_a_format_3_results_file(
     assert dataset["by_input_type"] == {"snippet": 3, "diff": 1}
     fm = data["full_mode"]
     assert fm["runs"] == 3 and fm["calls"] == 12
+    # The time of each whole check, as docs/evaluation.md reports it.
+    wall = report["full_summary"]["operational"]["latency_ms"]["check_wall"]
+    assert fm["latency_ms"] == {"p50": wall["p50"], "p95": wall["p95"], "max": wall["max"]}
     assert fm["stability"] == {"same_verdict": 4, "cases": 4, "share": 1.0}
     assert fm["finding_scores"]["Q1"] == report["full_summary"]["finding_scores"]["Q1"]
     assert fm["total_cost_usd"] == pytest.approx(21 * (1000 * 2 + 100 * 10) / 1e6)

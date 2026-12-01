@@ -1,13 +1,23 @@
-// Short names for a check in History and the sidebar: "Snippet · GiftCardService",
-// "Diff · src/gift_card/service.py", "Pull request · #12 Add a refund endpoint",
-// plus result tags such as "R1 ×1".
-const INPUT_NAMES = { snippet: 'Snippet', diff: 'Diff', pr: 'Pull request' };
+// Names for a check in History and the sidebar: "Snippet · GiftCardService.get_by_code",
+// "Diff · src/gift_card/service.py", "Pull request · #12 Add a refund endpoint", a
+// saved demo check by its sample's name, plus its verdict ("1 finding · R1", "Clean").
+import { DEMO_SAMPLES } from '../api/demoBackend.js';
 
-// The first class, else the first function, else the first non-empty line.
+const INPUT_NAMES = { snippet: 'Snippet', diff: 'Diff', pr: 'Pull request' };
+const SAMPLE_TITLES = new Map(DEMO_SAMPLES.map((sample) => [sample.caseId, sample.title]));
+
+// "Class.method" for the first class and its first method, else the first
+// function, else the first non-empty line. Several snippets often share a class,
+// so the method tells them apart.
 export function codeName(code) {
   const text = code ?? '';
-  const named = /^\s*class\s+(\w+)/m.exec(text) ?? /^\s*(?:async\s+)?def\s+(\w+)/m.exec(text);
-  if (named) return named[1];
+  const cls = /^\s*class\s+(\w+)/m.exec(text);
+  if (cls) {
+    const method = /^\s+(?:async\s+)?def\s+(\w+)/m.exec(text.slice(cls.index));
+    return method ? `${cls[1]}.${method[1]}` : cls[1];
+  }
+  const fn = /^\s*(?:async\s+)?def\s+(\w+)/m.exec(text);
+  if (fn) return fn[1];
   const first = text.split('\n').find((line) => line.trim()) ?? '';
   return first.trim().length > 60 ? `${first.trim().slice(0, 57)}…` : first.trim();
 }
@@ -19,18 +29,45 @@ export function diffPaths(code) {
     .filter((path) => path !== '/dev/null');
 }
 
-export function checkTitle(entry) {
-  const kind = INPUT_NAMES[entry.inputType] ?? 'Check';
+function checkedPaths(entry) {
+  const live = entry.check?.result?.files?.map((file) => file.path);
+  return live?.length ? live : diffPaths(entry.check?.code);
+}
+
+// What was checked, without the input type: a demo sample's name, "#12 title",
+// the changed files, or the code's name. `short` keeps the last two parts of each
+// path, for the narrow sidebar.
+export function checkSubject(entry, { short = false } = {}) {
+  // A saved demo snippet goes by its sample's name (the samples share one class);
+  // a diff keeps its file names, which already tell it apart.
+  const sample = SAMPLE_TITLES.get(entry.check?.result?.demo?.case_id);
+  if (sample && entry.inputType === 'snippet') return sample;
   if (entry.inputType === 'pr') {
     const pr = entry.check?.pr;
-    return `${kind} · ${pr ? `#${pr.number} ${pr.title}` : entry.summary}`;
+    return pr ? `#${pr.number} ${pr.title}` : entry.summary;
   }
   if (entry.inputType === 'diff') {
-    const live = entry.check?.result?.files?.map((file) => file.path);
-    const paths = live?.length ? live : diffPaths(entry.check?.code);
-    return `${kind} · ${paths.length ? paths.join(', ') : entry.summary}`;
+    const paths = checkedPaths(entry);
+    if (!paths.length) return entry.summary;
+    if (!short) return paths.join(', ');
+    const first = paths[0].split('/').slice(-2).join('/');
+    return paths.length > 1 ? `${first} +${paths.length - 1}` : first;
   }
-  return `${kind} · ${codeName(entry.check?.code ?? entry.summary) || entry.summary}`;
+  return codeName(entry.check?.code ?? entry.summary) || entry.summary;
+}
+
+export function checkTitle(entry) {
+  return `${INPUT_NAMES[entry.inputType] ?? 'Check'} · ${checkSubject(entry)}`;
+}
+
+// { tone: 'violation' | 'clean', label: "1 finding · R1" | "Clean" }. History only
+// keeps finished checks, so there is no error verdict here.
+export function checkVerdict(entry) {
+  const rules = findingRules(entry);
+  const count = rules === null ? (entry.findings ?? 0) : rules.length;
+  if (count === 0) return { tone: 'clean', label: 'Clean' };
+  const ids = rules === null ? '' : ` · ${[...new Set(rules)].join(', ')}`;
+  return { tone: 'violation', label: `${count} finding${count === 1 ? '' : 's'}${ids}` };
 }
 
 // Rule ids of the findings of a History entry, or null when they are not known.

@@ -993,7 +993,8 @@ describe('live mode: history and New check', () => {
     const [diffRow, snippetRow] = screen.getAllByTestId('history-row');
     expect(within(diffRow).getByText(`Diff · ${SERVICE_PATH}, ${UTILS_PATH}`)).toBeTruthy();
     expect(within(diffRow).getByText('R1 ×1')).toBeTruthy();
-    expect(within(snippetRow).getByText('Snippet · GiftCardService')).toBeTruthy();
+    // Class and method, so several snippets of one class are told apart.
+    expect(within(snippetRow).getByText('Snippet · GiftCardService.get_by_code')).toBeTruthy();
     expect(within(snippetRow).getByText('No confident finding')).toBeTruthy();
     expect(document.body.textContent).not.toContain('No finding');
 
@@ -1040,19 +1041,25 @@ describe('live mode: history and New check', () => {
     expect(screen.getByTestId('sample-label').textContent).toContain('Sample: Clean · Follows all 5 rules');
   });
 
-  it('collapses the hero to one line after the first check, with no Prototype badge', async () => {
+  it('New check is one card: the counters sit in it, with no separate hero and no demo badge', async () => {
     fakeBackend();
     await renderConnected();
-    const hero = screen.getByRole('region', { name: 'About ContextGuard' });
-    expect(within(hero).getByRole('button', { name: 'Check a snippet' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Run check' }));
-    await screen.findByRole('article');
-    goTo('New check');
-    const line = screen.getByRole('region', { name: 'About ContextGuard' });
-    expect(line.className).toContain('hero--line');
-    expect(within(line).queryByRole('button', { name: 'Check a snippet' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'About ContextGuard' })).toBeNull();
+    const card = screen.getByRole('region', { name: 'New check' });
+    const overview = within(card).getByRole('region', { name: 'Overview' });
+    expect(overview.textContent).toContain('5project rules');
+    expect(overview.textContent).toContain('sent to the Anthropic API');
     expect(screen.queryByText('Prototype')).toBeNull();
-    expect(screen.queryByText('Demo · mock data')).toBeNull();
+    expect(screen.queryByText(/Demo · /)).toBeNull();
+  });
+
+  it('the hint does not claim a rule count before the backend answers', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('down'))));
+    renderApp('/');
+    await screen.findByText('Backend not reachable', { selector: '.status__title' });
+    expect(screen.getByTestId('run-hint').textContent).toBe(
+      'The rules load from the backend once it is connected. Nothing is sent until then.',
+    );
   });
 });
 

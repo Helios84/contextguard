@@ -4,7 +4,6 @@
 // · #12 …"), tagged with its result and decisions, and can be opened or re-run.
 import { History as HistoryIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import DemoControls from '../components/DemoControls.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { useAppState } from '../state/AppState.jsx';
 import { canRerun, countDecisions, useOpenEntry, useRerun } from '../state/historyEntries.js';
@@ -49,14 +48,29 @@ export default function History() {
 
   return (
     <div className="page">
-      <header className="page__header">
-        <h1>History</h1>
-        <p className="page__subtitle">
-          Every check and the decisions made on its findings.
-          {isLive
-            ? ' Kept in this browser only.'
-            : ' Demo: the first checks are saved results of a real run; new decisions stay in this page’s memory.'}
-        </p>
+      <header className="page__header page__header--actions">
+        <div className="page__header-text">
+          <h1>History</h1>
+          <p className="page__subtitle">
+            Every check and the decisions made on its findings.
+            {isLive
+              ? ' Kept in this browser only.'
+              : ' Demo: the first checks are saved results of a real run; new decisions stay in this page’s memory.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={clearHistory}
+          disabled={history.length === 0}
+          title={
+            isLive
+              ? 'Removes the checks kept in this browser. The backend’s decision log is not changed.'
+              : 'Removes the checks from this page.'
+          }
+        >
+          Clear history
+        </button>
       </header>
 
       {history.length === 0 ? (
@@ -116,12 +130,6 @@ export default function History() {
           </table>
         </div>
       )}
-
-      <DemoControls>
-        <button type="button" className="button button--demo" onClick={clearHistory} disabled={history.length === 0}>
-          Clear history
-        </button>
-      </DemoControls>
     </div>
   );
 }

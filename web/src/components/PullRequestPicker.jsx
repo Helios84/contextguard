@@ -6,7 +6,7 @@
 // Mock mode has no saved pull request check, so it says the tab is available
 // in live mode instead of showing anything invented.
 import { ExternalLink, GitPullRequest } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEMO_PULL_REQUESTS } from '../api/demoBackend.js';
 import { useAppState } from '../state/AppState.jsx';
 import { formatCount, formatTime, pluralize } from '../utils/format.js';
@@ -81,8 +81,13 @@ function PullRow({ pull, picked, onPick }) {
 
 function Preview({ preview }) {
   const { pull, files, out_of_scope: outOfScope, sizes, empty, too_large: tooLarge, scope } = preview;
+  // The list can be long: bring the preview of the picked pull request into view.
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [pull.number]);
   return (
-    <section className="pr-preview" aria-label={`Pull request #${pull.number}`}>
+    <section className="pr-preview" aria-label={`Pull request #${pull.number}`} ref={ref}>
       <header className="pr-preview__head">
         <h2 className="pr-preview__title">
           PR #{pull.number}: {pull.title}
@@ -124,9 +129,12 @@ function Preview({ preview }) {
         </details>
       )}
 
-      <p className="notice notice--info" data-testid="base-mismatch">
-        {preview.base_mismatch_note}
-      </p>
+      {/* Only a pull request that will be checked needs the note about its base. */}
+      {!empty && !tooLarge && (
+        <p className="notice notice--info" data-testid="base-mismatch">
+          {preview.base_mismatch_note}
+        </p>
+      )}
 
       {empty ? (
         <Notice tone="warning">
@@ -235,7 +243,7 @@ export default function PullRequestPicker({ onReady }) {
               />
             </label>
             <span className="muted">
-              {list.data.github_repo} · newest first{list.data.counts_included ? '' : ' · add a GITHUB_TOKEN to see file counts here'}
+              {list.data.github_repo} · newest first{list.data.counts_included ? '' : ' · file and line counts appear when you pick one'}
             </span>
           </div>
           {list.data.pulls.length === 0 ? (

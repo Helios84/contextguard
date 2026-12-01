@@ -19,7 +19,7 @@ export default function BackendStatus() {
   if (backend.status === 'mock') {
     return (
       <div className="backend-status">
-        <Line tone="demo">Demo · mock data</Line>
+        <Line tone="demo">Demo · saved results</Line>
         <p className="status__hint">
           Saved results of a real run on {formatDay(DEMO_SOURCE.ran_at)}. Nothing is sent.
         </p>

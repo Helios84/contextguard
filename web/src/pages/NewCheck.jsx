@@ -1,16 +1,15 @@
 // Start screen: choose the input, then run a check against the project rules.
 // Live mode runs a real check for every tab: a pasted snippet, a pasted diff,
 // or a pull request the backend reads from GitHub. Mock mode replays the saved
-// results of a real run for its samples and sends nothing. The welcome band is
-// short, so the editor and Run check fit on the first screen; Ctrl/Cmd+Enter
-// runs the check.
-import { useEffect, useRef, useState } from 'react';
+// results of a real run for its samples and sends nothing. One card holds the
+// whole start screen (title, counters, input and Run check), so the editor and
+// Run check fit on the first screen; Ctrl/Cmd+Enter runs the check.
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { START_COMMAND } from '../api/backend.js';
 import { DEMO_SOURCE, DEMO_UNKNOWN_INPUT, demoSampleFor, demoSamples } from '../api/demoBackend.js';
 import Badge from '../components/Badge.jsx';
 import CodeEditor from '../components/CodeEditor.jsx';
-import Hero from '../components/Hero.jsx';
 import PullRequestPicker from '../components/PullRequestPicker.jsx';
 import SampleMenu from '../components/SampleMenu.jsx';
 import StatsRow from '../components/StatsRow.jsx';
@@ -59,43 +58,27 @@ export default function NewCheck() {
   const [message, setMessage] = useState(null);
   // The picked pull request once its preview says it can be checked (see PullRequestPicker).
   const [readyPull, setReadyPull] = useState(null);
-  // The hero buttons switch the tab, then bring the input into view.
-  const [focusRequest, setFocusRequest] = useState(0);
-  const panelRef = useRef(null);
   const inputRef = useRef(null);
   const project = useProjectInfo();
 
-  useEffect(() => {
-    if (focusRequest === 0) return;
-    panelRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    inputRef.current?.focus({ preventScroll: true });
-  }, [focusRequest]);
-
   const ruleCount = backend.health?.rules_checked ?? 0;
+  const rulesKnown = backend.health != null;
   const code = drafts[inputMode] ?? '';
   const samples =
     inputMode === 'pr' ? [] : isLive ? (inputMode === 'diff' ? LIVE_DIFF_SAMPLES : LIVE_SNIPPET_SAMPLES) : demoSamples(inputMode);
   const loadedSample = code.trim() ? samples.find((sample) => sameCode(sample.code, code)) : null;
   const sampleLabel = inputMode === 'diff' ? 'Load sample diff' : 'Load sample';
-  // After the first check of this visitor (this session, or saved in this browser in
-  // live mode) the hero is one line. The demo's saved checks do not count.
-  const hasChecked = state.history.some((entry) => entry.check && !entry.saved);
   const running = liveRunning;
   // On the pull request tab, a picked pull request that cannot be checked (still
   // loading, nothing in scope, too large, or GitHub failed) disables Run check;
-  // its preview says why.
-  const prBlocked = isLive && inputMode === 'pr' && state.pickedPr != null && !readyPull;
+  // its preview says why. Mock mode has no pull request check at all.
+  const prBlocked = inputMode === 'pr' && (!isLive || (state.pickedPr != null && !readyPull));
   // "Pick a pull request first" only while nothing is picked.
   const shownMessage = message?.kind === 'pick' && state.pickedPr != null ? null : message;
 
   function changeTab(id) {
     state.setInputMode(id);
     setMessage(null);
-  }
-
-  function startWith(id) {
-    changeTab(id);
-    setFocusRequest((count) => count + 1);
   }
 
   function editDraft(text) {
@@ -152,20 +135,14 @@ export default function NewCheck() {
 
   return (
     <div className="page page--check">
-      <Hero
-        compact={hasChecked}
-        stats={stats}
-        onSnippet={() => startWith('snippet')}
-        onDiff={() => startWith('diff')}
-      />
-
-      <section className="panel check-panel" ref={panelRef} onKeyDown={onPanelKeyDown} aria-labelledby="new-check-title">
+      <section className="panel check-panel" onKeyDown={onPanelKeyDown} aria-labelledby="new-check-title">
         <div className="check-head">
           <div className="check-head__title">
             <h1 id="new-check-title">New check</h1>
             <p className="page__subtitle">
               Paste code or a diff, or pick a pull request, to see where it breaks this project’s written conventions.
             </p>
+            {stats}
           </div>
           <div className="check-head__repo">
             <label className="field field--inline">
@@ -265,8 +242,12 @@ export default function NewCheck() {
         <div className="panel__footer">
           <span className="hint" data-testid="run-hint">
             {!isLive
-              ? `Checks ${ruleCount} project rules. Demo: shows the saved result of a sample; nothing is sent. Other issues are not covered.`
-              : inputMode === 'pr'
+              ? inputMode === 'pr'
+                ? 'Pull request checks run in live mode only. The demo sends nothing.'
+                : `Checks ${ruleCount} project rules. Demo: shows the saved result of a sample; nothing is sent. Other issues are not covered.`
+              : !rulesKnown
+                ? 'The rules load from the backend once it is connected. Nothing is sent until then.'
+                : inputMode === 'pr'
                 ? `Checks ${ruleCount} project rules on the added lines of the pull request’s in-scope Python files. ${PR_NOTE} Other issues are not covered.`
                 : inputMode === 'diff'
                   ? `Checks ${ruleCount} project rules on the added lines of Python files. The diff is sent to the Anthropic API for checking. Other issues are not covered.`

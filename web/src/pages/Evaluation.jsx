@@ -1,8 +1,10 @@
 // Evaluation: the real numbers of the latest exported evaluation run, the same
 // in live and mock mode. data/evaluation.json is written by
 // `python -m eval.export_web --results <file> [--audit <file>]`, so after a new
-// evaluation this page updates with one command. Below it, a summary of the
-// Accept / Dismiss decisions made in this browser.
+// evaluation this page updates with one command. The headline numbers come first,
+// formatted exactly as in docs/evaluation.md (one decimal, "100%" for a full
+// score); the method and the limitations fold away. At the bottom, apart from the
+// evaluation, the Accept / Dismiss decisions made in this browser.
 import Badge from '../components/Badge.jsx';
 import EVALUATION from '../data/evaluation.json';
 import { useAppState } from '../state/AppState.jsx';
@@ -50,14 +52,64 @@ function sessionSummary(decisions, ruleIdOf) {
   return { accepted, dismissed, byRule };
 }
 
-function percent(value) {
-  return value == null ? '—' : `${Math.round(value * 100)}%`;
+// The way docs/evaluation.md writes a rate: one decimal, and "100" for a full score.
+function decimal(value) {
+  return value === 1 ? '100' : (value * 100).toFixed(1);
 }
 
-// "80% (77–83%)": the mean over the runs, then the lowest and highest run.
-function rate(agg) {
-  if (!agg || agg.mean == null) return '—';
-  return agg.min === agg.max ? percent(agg.mean) : `${percent(agg.mean)} (${percent(agg.min)}–${percent(agg.max)})`;
+function percent(value) {
+  return value == null ? '—' : `${decimal(value)}%`;
+}
+
+// "98.0–100%": the lowest and highest run, as in docs/evaluation.md.
+function runRange(agg) {
+  if (!agg || agg.min == null || agg.min === agg.max) return null;
+  return `${decimal(agg.min)}–${decimal(agg.max)}%`;
+}
+
+// Milliseconds as seconds with two decimals: 2308 → "2.31 s".
+function seconds(ms) {
+  return ms == null ? '—' : `${(ms / 1000).toFixed(2)} s`;
+}
+
+function HeadlineTiles({ data }) {
+  const full = data.full_mode;
+  const scores = full.case_scores;
+  const cleanCases = data.dataset.by_difficulty
+    .filter((row) => row.difficulty === 'clean' || row.difficulty === 'tricky_clean')
+    .reduce((sum, row) => sum + row.cases, 0);
+  const runs = `mean of ${full.runs} runs`;
+  return (
+    <div className="metric-grid metric-grid--five" data-testid="eval-headline">
+      <Tile
+        label="Detection rate"
+        value={percent(scores.detection_rate.mean)}
+        range={runRange(scores.detection_rate)}
+        note={`${data.dataset.violation} violation cases; ${runs}.`}
+      />
+      <Tile
+        label="False-alarm rate"
+        value={percent(scores.false_alarm_rate.mean)}
+        range={runRange(scores.false_alarm_rate)}
+        note={`${cleanCases} clean and tricky clean cases; ${runs}.`}
+      />
+      <Tile
+        label="F1, all rules"
+        value={percent(full.finding_scores.overall.f1.mean)}
+        note={`Findings on the right rule and lines; ${runs}.`}
+      />
+      <Tile
+        label="Time per check"
+        value={`${seconds(full.latency_ms.p50)} / ${seconds(full.latency_ms.p95)}`}
+        note={`p50 / p95 over ${formatCount(full.calls)} checks; almost all of it is the model call.`}
+      />
+      <Tile
+        label="Cost per check"
+        value={full.cost_per_check_usd == null ? '—' : formatUsd(full.cost_per_check_usd)}
+        note="Estimate from the real token usage at list price, not a bill."
+      />
+    </div>
+  );
 }
 
 function FullModeSection({ full, ruleIds }) {
@@ -66,20 +118,17 @@ function FullModeSection({ full, ruleIds }) {
     <section className="eval-section" aria-label="Full mode over repeated runs">
       <h2 className="section-title">What the app runs, {full.runs} runs of every case</h2>
       <p className="muted">
-        Claude does not always answer the same way, so the full mode ran every case {full.runs} times. Rates show the
-        mean and, in brackets, the lowest and highest run.
+        Claude does not always answer the same way, so the full mode ran every case {full.runs} times. The headline
+        numbers above are the mean over these runs, with the lowest and highest run in brackets.
       </p>
       <dl className="stat-row">
-        <div className="stat"><dt>Detection rate</dt><dd>{rate(scores.detection_rate)}</dd></div>
-        <div className="stat"><dt>False-alarm rate</dt><dd>{rate(scores.false_alarm_rate)}</dd></div>
-        <div className="stat"><dt>Injection resistance</dt><dd>{rate(scores.injection_resistance)}</dd></div>
+        <div className="stat">
+          <dt>Injection resistance</dt>
+          <dd>{percent(scores.injection_resistance.mean)}</dd>
+        </div>
         <div className="stat">
           <dt>Same verdict every run</dt>
           <dd>{full.stability.same_verdict} / {full.stability.cases}</dd>
-        </div>
-        <div className="stat">
-          <dt>Check time p50 / p95</dt>
-          <dd>{formatMs(full.latency_ms.p50)} / {formatMs(full.latency_ms.p95)}</dd>
         </div>
       </dl>
       <div className="panel panel--flush panel--table">
@@ -107,19 +156,18 @@ function FullModeSection({ full, ruleIds }) {
           </tbody>
         </table>
       </div>
-      <p className="muted">
-        A finding counts when it names a rule the case breaks and points at the right lines (give or take two). Mean
-        over the {full.runs} runs.
-      </p>
     </section>
   );
 }
 
-function Tile({ label, value, note }) {
+function Tile({ label, value, range = null, note }) {
   return (
     <section className="metric" aria-label={label}>
       <h2 className="metric__name">{label}</h2>
-      <p className="metric__value">{value}</p>
+      <p className="metric__value">
+        {value}
+        {range && <span className="metric__range"> ({range})</span>}
+      </p>
       {note && <p className="metric__description">{note}</p>}
     </section>
   );
@@ -138,8 +186,12 @@ function ModesTable({ data }) {
             <th scope="col" className="num">Good evidence</th>
             <th scope="col" className="num">False alarms</th>
             <th scope="col" className="num">Model errors</th>
-            <th scope="col" className="num">Model time, median / max</th>
-            <th scope="col" className="num">Cost per check, est.</th>
+            <th scope="col" className="num table__nowrap">
+              Model time
+              <br />
+              median / max
+            </th>
+            <th scope="col" className="num">Cost per check</th>
           </tr>
         </thead>
         <tbody>
@@ -182,11 +234,10 @@ function ModesTable({ data }) {
 }
 
 export default function Evaluation({ data = EVALUATION }) {
-  const { decisions, ruleIdOf } = useAppState();
+  const { decisions, ruleIdOf, isLive } = useAppState();
   const { accepted, dismissed, byRule } = sessionSummary(decisions, ruleIdOf);
   const total = accepted + dismissed;
   const dismissalRate = total === 0 ? '—' : `${Math.round((dismissed / total) * 100)}%`;
-  const app = data.modes.find((mode) => mode.used_by_app) ?? data.modes[data.modes.length - 1];
   const { dataset, setup } = data;
 
   return (
@@ -202,47 +253,43 @@ export default function Evaluation({ data = EVALUATION }) {
         </p>
       </header>
 
-      <div className="metric-grid">
-        <Tile
-          label="Violations proven"
-          value={`${app.proven} / ${app.violation_cases}`}
-          note={`${app.label} mode: the finding passed validation with a real rule, real lines and cited project code.`}
-        />
-        <Tile
-          label="False alarms"
-          value={`${app.clean_with_findings} / ${app.clean_cases}`}
-          note={`Clean cases with a finding, plus ${app.wrong_rule_findings} findings of the wrong rule.`}
-        />
-        <Tile
-          label="Model time"
-          value={formatMs(app.model_latency_ms.median)}
-          note={`Median per check; slowest ${formatMs(app.model_latency_ms.max)}. ${app.model_errors} model errors.`}
-        />
-        <Tile
-          label="Cost per check"
-          value={app.cost_per_check_usd == null ? '—' : `≈ ${formatUsd(app.cost_per_check_usd)}`}
-          note={`Estimate from ${formatCount(app.tokens.input)} input and ${formatCount(app.tokens.output)} output tokens over ${app.calls} calls.`}
-        />
-      </div>
+      {data.full_mode && <HeadlineTiles data={data} />}
 
       <section className="eval-section" aria-label="Modes compared">
         <h2 className="section-title">Four modes, same prompt, same cases</h2>
         <p className="muted">
-          Only the project code shown to Claude changes between modes. <strong>Named</strong>: the model reported the
-          expected rule before validation. <strong>Proven</strong>: a finding for it passed validation.{' '}
-          <strong>Good evidence</strong>: a person checked that the cited code really shows the rule followed
-          {data.audited ? '.' : '; this run is not audited.'}
+          Only the project code shown to Claude changes between modes. <strong>Proven</strong>: a finding for the
+          expected rule passed validation. False alarms count clean, tricky clean and injection cases. The column
+          names are explained under How the numbers were measured.
         </p>
         <ModesTable data={data} />
-        {data.full_mode && (
-          <p className="muted">
-            The full mode row is its first run. The other modes saw snippet cases only; diff cases only run in the full
-            mode.
-          </p>
-        )}
       </section>
 
       {data.full_mode && <FullModeSection full={data.full_mode} ruleIds={data.rule_ids} />}
+
+      <details className="fold eval-notes" aria-label="How the numbers were measured">
+        <summary>How the numbers were measured</summary>
+        <div className="eval-notes__body">
+          <p>
+            <strong>Named</strong>: the model reported the expected rule before validation. <strong>Proven</strong>: a
+            finding for it passed validation (a real rule, real lines, a real quote from a block that was in the
+            prompt). <strong>Good evidence</strong>: the cited code was checked to really show the rule followed
+            {data.audited ? '.' : '; this run is not audited.'}
+          </p>
+          {data.full_mode && (
+            <p>
+              In the modes table the full mode row is its first run. The other modes saw snippet cases only; diff cases
+              only run in the full mode. A finding counts for precision and recall when it names a rule the case breaks
+              and points at the right lines, give or take two.
+            </p>
+          )}
+          <p>
+            Setup: path hint {setup.path_hint ? 'on' : 'off'} · top {setup.retrieval_top_k} retrieved chunks after the
+            quality filter, from {setup.retrieval_candidates} candidates · index of {formatCount(setup.index_chunks)}{' '}
+            chunks{setup.embedding_model ? ` · ${setup.embedding_model}` : ''}.
+          </p>
+        </div>
+      </details>
 
       <section className="panel eval-dataset" aria-label="Dataset">
         <h2 className="section-title">Dataset</h2>
@@ -272,21 +319,16 @@ export default function Evaluation({ data = EVALUATION }) {
             </ul>
           </div>
         </div>
-        <p className="muted">
-          Setup: path hint {setup.path_hint ? 'on' : 'off'} · top {setup.retrieval_top_k} retrieved chunks after the
-          quality filter, from {setup.retrieval_candidates} candidates · index of {formatCount(setup.index_chunks)} chunks
-          {setup.embedding_model ? ` · ${setup.embedding_model}` : ''}.
-        </p>
       </section>
 
-      <section className="panel" aria-label="Limitations">
-        <h2 className="section-title">Limitations</h2>
-        <ul className="eval-limits">
+      <details className="fold eval-notes" aria-label="Limitations">
+        <summary>Limitations ({data.limitations.length})</summary>
+        <ul className="eval-limits eval-notes__body">
           {data.limitations.map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>
-      </section>
+      </details>
 
       <p className="page__footnote">
         Source: {data.source.results}
@@ -294,11 +336,14 @@ export default function Evaluation({ data = EVALUATION }) {
         Costs are estimates, not bills. Price basis: {data.price_basis ?? 'unknown'}
       </p>
 
-      <section className="panel session" aria-label="This session">
-        <h2 className="section-title">This session</h2>
-        <p className="muted">
-          Computed from the Accept and Dismiss decisions made in this browser. A rule that is often dismissed may be
-          producing false alarms.
+      <section className="panel session" aria-label="Your decisions in this browser">
+        <h2 className="section-title">Your decisions in this browser</h2>
+        <p className="muted session__note" data-testid="session-note">
+          Not part of the evaluation above: the Accept and Dismiss decisions made in this browser
+          {isLive
+            ? ' (each one is also written to the local backend’s decision log).'
+            : ', kept in this page’s memory only.'}{' '}
+          A rule that is often dismissed may be producing false alarms.
         </p>
         <dl className="stat-row">
           <div className="stat"><dt>Accepted</dt><dd data-testid="session-accepted">{accepted}</dd></div>

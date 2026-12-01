@@ -1,4 +1,4 @@
-// Three small counters for the hero, and a short line on where code goes.
+// Three small counters for the New check card, and a short line on where code goes.
 import { ClipboardCheck, ListChecks, ScrollText } from 'lucide-react';
 
 function Stat({ icon: Icon, value, label }) {
