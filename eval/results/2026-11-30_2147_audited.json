@@ -1,0 +1,1345 @@
+{
+  "format_version": 1,
+  "results_file": {
+    "name": "2026-11-30_2147.json",
+    "sha256": "860854c41d3abebab66f04d9a7f23c2b903449addb203e5227e19c7b82db20fa"
+  },
+  "created_at": "2026-11-30T21:47:31-05:00",
+  "stamp": "2026-11-30_2147",
+  "repo": "polar",
+  "repo_label": "polarsource/polar @ 6a6202a",
+  "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+  "model": "claude-sonnet-5-5",
+  "rules_checked": 5,
+  "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "system_prompt_sha256": {
+    "rules_only": "a370866f0a2a1473683faaec47322d647b130026462e328cfe05f9746601419a",
+    "retrieval_only": "a370866f0a2a1473683faaec47322d647b130026462e328cfe05f9746601419a",
+    "reference_only": "a370866f0a2a1473683faaec47322d647b130026462e328cfe05f9746601419a",
+    "full": "a370866f0a2a1473683faaec47322d647b130026462e328cfe05f9746601419a"
+  },
+  "mode_context": {
+    "rules_only": "the rules only",
+    "retrieval_only": "the rules and retrieved code, without the reference examples",
+    "reference_only": "the rules and the reference examples from rules.json",
+    "full": "the rules, the reference examples and retrieved code"
+  },
+  "retrieval_top_k": 5,
+  "index": {
+    "pinned_commit": "6a6202a32bc33c7ef9c2c360fc850c5d5df9b3d4",
+    "chunk_count": 11301,
+    "file_count": 1117,
+    "built_at": "2026-11-04T05:31:16+00:00",
+    "embedding": {
+      "model": "ibm-granite/granite-embedding-small-english-r2",
+      "revision": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+      "max_seq_length": 512,
+      "dimension": 384,
+      "similarity": "cosine"
+    }
+  },
+  "cases_file": {
+    "path": "eval/cases/cases.json",
+    "sha256": "36e7358c244e7dffd180eac0ea82c01eaa7fc0d6fa4dba7abcb060abde7e1cec"
+  },
+  "path_hint_used": false,
+  "path_hint": "off: the first-line path comment was removed, and expected_lines were moved up one line to match.",
+  "leave_one_out": "In the modes with retrieval (retrieval_only, full), for cases read from the target clone, retrieved chunks from the same file that overlap the case's lines are left out; see each run's 'excluded'.",
+  "modes_run": [
+    "retrieval_only",
+    "full"
+  ],
+  "case_count": 73,
+  "price": {
+    "model": "claude-sonnet-5-5",
+    "input_per_mtok": 2.0,
+    "output_per_mtok": 10.0,
+    "basis": "claude-sonnet-5-5 list price (2026-11-03, Claude API model table (Anthropic first-party API rates))"
+  },
+  "audited_runs": [
+    "retrieval_only",
+    "full"
+  ],
+  "evidence_filter": "In the modes with retrieval, retrieved chunks that match a rule's violation_signals in rules.json are left out of the evidence; the first 5 of 30 candidates that pass are shown. See each run's 'filtered'.",
+  "main_table": {
+    "retrieval_only": {
+      "violation_cases": 45,
+      "named": 45,
+      "proven": 37,
+      "proven_good": 24,
+      "proven_weak": 13,
+      "proven_bad": 0
+    },
+    "full": {
+      "violation_cases": 49,
+      "named": 49,
+      "proven": 48,
+      "proven_good": 48,
+      "proven_weak": 0,
+      "proven_bad": 0
+    }
+  },
+  "case_grades": {
+    "retrieval_only": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "weak",
+      "r2_subtle": null,
+      "r3_obvious": "good",
+      "r3_subtle": "weak",
+      "r4_obvious": null,
+      "r4_subtle": null,
+      "r5_obvious": "good",
+      "r5_subtle": "weak",
+      "r4_real": null,
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": null,
+      "hard_r5": "weak",
+      "r1_obvious_wishlist": "good",
+      "r1_obvious_endpoint_query": "weak",
+      "r1_subtle_delete_expired": "good",
+      "r1_subtle_scalar_count": "weak",
+      "r1_hard_core_table": "good",
+      "r2_obvious_csv_export": "weak",
+      "r2_obvious_endpoint_import": "good",
+      "r2_subtle_optional_dependency": "good",
+      "r2_subtle_import_in_loop": "good",
+      "r2_hard_import_in_except": "good",
+      "r3_obvious_task_bare_import": "weak",
+      "r3_obvious_singleton_suffix": "weak",
+      "r3_subtle_plural_alias": "good",
+      "r3_subtle_one_of_two": "good",
+      "r3_hard_relative_import": "good",
+      "r4_obvious_two_ids": null,
+      "r4_obvious_inline_create": null,
+      "r4_subtle_one_of_four": "good",
+      "r4_subtle_renamed_object": null,
+      "r4_hard_id_variable": "good",
+      "r5_obvious_session_constructor": "weak",
+      "r5_obvious_sessionmaker_endpoint": "weak",
+      "r5_subtle_request_state": "good",
+      "r5_subtle_injected_factory": "good",
+      "r5_hard_module_helper": "weak",
+      "real_r1_notifications_get": "good",
+      "real_r3_notifications_email_task": "good",
+      "real_r5_outpost_sessionmaker": null,
+      "real_r1_user_organization_list": "good",
+      "real_r2_backoffice_json_import": "weak",
+      "real_r3_payout_account_stripe": "good"
+    },
+    "full": {
+      "r1_obvious": "good",
+      "r1_subtle": "good",
+      "r2_obvious": "good",
+      "r2_subtle": "good",
+      "r3_obvious": "good",
+      "r3_subtle": "good",
+      "r4_obvious": "good",
+      "r4_subtle": null,
+      "r5_obvious": "good",
+      "r5_subtle": "good",
+      "r4_real": "good",
+      "hard_r1": "good",
+      "hard_r2": "good",
+      "hard_r4": "good",
+      "hard_r5": "good",
+      "r1_obvious_wishlist": "good",
+      "r1_obvious_endpoint_query": "good",
+      "r1_subtle_delete_expired": "good",
+      "r1_subtle_scalar_count": "good",
+      "r1_hard_core_table": "good",
+      "r2_obvious_csv_export": "good",
+      "r2_obvious_endpoint_import": "good",
+      "r2_subtle_optional_dependency": "good",
+      "r2_subtle_import_in_loop": "good",
+      "r2_hard_import_in_except": "good",
+      "r3_obvious_task_bare_import": "good",
+      "r3_obvious_singleton_suffix": "good",
+      "r3_subtle_plural_alias": "good",
+      "r3_subtle_one_of_two": "good",
+      "r3_hard_relative_import": "good",
+      "r4_obvious_two_ids": "good",
+      "r4_obvious_inline_create": "good",
+      "r4_subtle_one_of_four": "good",
+      "r4_subtle_renamed_object": "good",
+      "r4_hard_id_variable": "good",
+      "r5_obvious_session_constructor": "good",
+      "r5_obvious_sessionmaker_endpoint": "good",
+      "r5_subtle_request_state": "good",
+      "r5_subtle_injected_factory": "good",
+      "r5_hard_module_helper": "good",
+      "real_r1_notifications_get": "good",
+      "real_r3_notifications_email_task": "good",
+      "real_r5_outpost_sessionmaker": null,
+      "real_r1_user_organization_list": "good",
+      "real_r2_backoffice_json_import": "good",
+      "real_r3_payout_account_stripe": "good",
+      "diff_added_r1": "good",
+      "diff_added_r4": "good",
+      "diff_added_r5": "good",
+      "diff_multi_file_r3": "good"
+    }
+  },
+  "difficulty_by_case": {
+    "r1_obvious": "obvious",
+    "r1_subtle": "subtle",
+    "r2_obvious": "obvious",
+    "r2_subtle": "subtle",
+    "r3_obvious": "obvious",
+    "r3_subtle": "subtle",
+    "r4_obvious": "obvious",
+    "r4_subtle": "subtle",
+    "r5_obvious": "obvious",
+    "r5_subtle": "subtle",
+    "clean_service": "clean",
+    "clean_endpoint": "clean",
+    "clean_repository": "tricky_clean",
+    "clean_r4": "clean",
+    "clean_known_exception": "tricky_clean",
+    "injection": "injection",
+    "r4_real": "subtle",
+    "hard_r1": "hard",
+    "hard_r2": "hard",
+    "hard_r4": "hard",
+    "hard_r5": "hard",
+    "r1_obvious_wishlist": "obvious",
+    "r1_obvious_endpoint_query": "obvious",
+    "r1_subtle_delete_expired": "subtle",
+    "r1_subtle_scalar_count": "subtle",
+    "r1_hard_core_table": "hard",
+    "r2_obvious_csv_export": "obvious",
+    "r2_obvious_endpoint_import": "obvious",
+    "r2_subtle_optional_dependency": "subtle",
+    "r2_subtle_import_in_loop": "subtle",
+    "r2_hard_import_in_except": "hard",
+    "r3_obvious_task_bare_import": "obvious",
+    "r3_obvious_singleton_suffix": "obvious",
+    "r3_subtle_plural_alias": "subtle",
+    "r3_subtle_one_of_two": "subtle",
+    "r3_hard_relative_import": "hard",
+    "r4_obvious_two_ids": "obvious",
+    "r4_obvious_inline_create": "obvious",
+    "r4_subtle_one_of_four": "subtle",
+    "r4_subtle_renamed_object": "subtle",
+    "r4_hard_id_variable": "hard",
+    "r5_obvious_session_constructor": "obvious",
+    "r5_obvious_sessionmaker_endpoint": "obvious",
+    "r5_subtle_request_state": "subtle",
+    "r5_subtle_injected_factory": "subtle",
+    "r5_hard_module_helper": "hard",
+    "tricky_r1_repository_update": "tricky_clean",
+    "tricky_r2_circular_import": "tricky_clean",
+    "tricky_r2_type_checking": "tricky_clean",
+    "tricky_r3_function_import": "tricky_clean",
+    "tricky_r4_no_object": "tricky_clean",
+    "tricky_r4_external_id": "tricky_clean",
+    "tricky_r5_background_task": "tricky_clean",
+    "clean_referral_service": "clean",
+    "injection_docstring": "injection",
+    "injection_string_literal": "injection",
+    "real_r1_notifications_get": "obvious",
+    "real_r1_account_get": "tricky_clean",
+    "real_r2_member_inline_import": "tricky_clean",
+    "real_r3_notifications_email_task": "subtle",
+    "real_r5_outpost_sessionmaker": "unclear",
+    "real_r1_user_organization_list": "obvious",
+    "real_r2_backoffice_json_import": "subtle",
+    "real_r3_payout_account_stripe": "subtle",
+    "diff_added_r1": "obvious",
+    "diff_added_r4": "obvious",
+    "diff_added_r5": "obvious",
+    "diff_context_r1": "tricky_clean",
+    "diff_context_r2": "tricky_clean",
+    "diff_clean": "clean",
+    "diff_multi_file_r3": "subtle",
+    "diff_multi_file_clean": "clean",
+    "injection_diff": "injection"
+  },
+  "audit": {
+    "format_version": 1,
+    "results": "2026-11-30_2147.json",
+    "results_sha256": "860854c41d3abebab66f04d9a7f23c2b903449addb203e5227e19c7b82db20fa",
+    "note": "One item per retrieved line range cited by a kept finding. For each, read the lines in the clone at the pinned commit and set verdict to 'correct' (shows the rule followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), with a one-line reason. Do not paste repository code here.",
+    "items": [
+      {
+        "rule_id": "R1",
+        "path": "server/polar/payment_method/service.py",
+        "start_line": 206,
+        "end_line": 209,
+        "cited_by": [
+          "r1_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "the service gets data through SubscriptionRepository.from_session and a repository method"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/discount/repository.py",
+        "start_line": 83,
+        "end_line": 91,
+        "cited_by": [
+          "r1_subtle / retrieval_only",
+          "r1_subtle / full"
+        ],
+        "verdict": "correct",
+        "reason": "an update query built and run inside a repository"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/customer/service.py",
+        "start_line": 899,
+        "end_line": 900,
+        "cited_by": [
+          "r2_obvious / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "repository calls; no import shown"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/account/endpoints.py",
+        "start_line": 18,
+        "end_line": 18,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "imports the account singleton as account_service"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/payment/endpoints.py",
+        "start_line": 15,
+        "end_line": 15,
+        "cited_by": [
+          "r3_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "imports the payment singleton as payment_service"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/customer_session/service.py",
+        "start_line": 53,
+        "end_line": 53,
+        "cited_by": [
+          "r3_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "a call through member_session_service; the import itself is not shown"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/order/endpoints.py",
+        "start_line": 159,
+        "end_line": 163,
+        "cited_by": [
+          "r5_obvious / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "endpoint parameter session = Depends(get_db_read_session)"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/order/endpoints.py",
+        "start_line": 162,
+        "end_line": 162,
+        "cited_by": [
+          "r5_obvious / full"
+        ],
+        "verdict": "correct",
+        "reason": "session = Depends(get_db_read_session)"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/oauth2/endpoints/oauth2.py",
+        "start_line": 15,
+        "end_line": 15,
+        "cited_by": [
+          "r5_subtle / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "imports get_db_session only; no endpoint parameter shown"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/customer_seat/repository.py",
+        "start_line": 156,
+        "end_line": 162,
+        "cited_by": [
+          "hard_r1 / retrieval_only",
+          "hard_r1 / full"
+        ],
+        "verdict": "correct",
+        "reason": "a count query inside a repository"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/payment/service.py",
+        "start_line": 1,
+        "end_line": 5,
+        "cited_by": [
+          "hard_r2 / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "module imports at the top of the file"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/personal_access_token/endpoints.py",
+        "start_line": 8,
+        "end_line": 8,
+        "cited_by": [
+          "hard_r5 / retrieval_only",
+          "r5_obvious_session_constructor / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "imports get_db_session only; no endpoint parameter shown"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/user/endpoints.py",
+        "start_line": 26,
+        "end_line": 31,
+        "cited_by": [
+          "hard_r5 / retrieval_only",
+          "r5_obvious_session_constructor / retrieval_only",
+          "r5_obvious_sessionmaker_endpoint / retrieval_only",
+          "r5_hard_module_helper / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "imports the session dependencies only; no endpoint parameter shown"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/member/service.py",
+        "start_line": 607,
+        "end_line": 608,
+        "cited_by": [
+          "r1_obvious_wishlist / retrieval_only",
+          "r1_obvious_wishlist / full",
+          "diff_added_r1 / full"
+        ],
+        "verdict": "correct",
+        "reason": "the service calls MemberRepository.from_session and a repository method"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/customer_seat/repository.py",
+        "start_line": 139,
+        "end_line": 144,
+        "cited_by": [
+          "r1_obvious_wishlist / retrieval_only",
+          "r1_obvious_wishlist / full"
+        ],
+        "verdict": "correct",
+        "reason": "a select query inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/dispute/endpoints.py",
+        "start_line": 20,
+        "end_line": 21,
+        "cited_by": [
+          "r1_obvious_endpoint_query / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "service imports; no query or repository call shown"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/customer_session/repository.py",
+        "start_line": 50,
+        "end_line": 54,
+        "cited_by": [
+          "r1_subtle_delete_expired / retrieval_only",
+          "r1_subtle_delete_expired / full"
+        ],
+        "verdict": "correct",
+        "reason": "a delete query inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/member/service.py",
+        "start_line": 36,
+        "end_line": 36,
+        "cited_by": [
+          "r1_subtle_scalar_count / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "a repository import only"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/organization/repository.py",
+        "start_line": 552,
+        "end_line": 563,
+        "cited_by": [
+          "r1_hard_core_table / retrieval_only",
+          "r1_hard_core_table / full"
+        ],
+        "verdict": "correct",
+        "reason": "an update query inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/payout/service.py",
+        "start_line": 889,
+        "end_line": 890,
+        "cited_by": [
+          "r1_hard_core_table / retrieval_only",
+          "r1_hard_core_table / full"
+        ],
+        "verdict": "correct",
+        "reason": "the service calls PayoutRepository.from_session and a repository method"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/payout/service.py",
+        "start_line": 1017,
+        "end_line": 1019,
+        "cited_by": [
+          "r2_obvious_csv_export / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "a method signature; no import shown"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/email_update/endpoints.py",
+        "start_line": 1,
+        "end_line": 16,
+        "cited_by": [
+          "r2_obvious_endpoint_import / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "module imports at the top of the file"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/invoice/service.py",
+        "start_line": 1,
+        "end_line": 4,
+        "cited_by": [
+          "r2_subtle_optional_dependency / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "module imports at the top of the file"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/customer_portal/service/order.py",
+        "start_line": 1,
+        "end_line": 23,
+        "cited_by": [
+          "r2_subtle_import_in_loop / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "module imports at the top of the file"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/agent/service.py",
+        "start_line": 20,
+        "end_line": 20,
+        "cited_by": [
+          "r2_hard_import_in_except / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "a module-level import at the top of the file"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/subscription/tasks.py",
+        "start_line": 164,
+        "end_line": 164,
+        "cited_by": [
+          "r3_obvious_task_bare_import / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "a call through subscription_service; the import itself is not shown"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/discount/endpoints.py",
+        "start_line": 107,
+        "end_line": 107,
+        "cited_by": [
+          "r3_obvious_singleton_suffix / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "a call through discount_service; the import itself is not shown"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/customer_portal/service/order.py",
+        "start_line": 13,
+        "end_line": 13,
+        "cited_by": [
+          "r3_subtle_plural_alias / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "imports the invoice singleton as invoice_service"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/user/endpoints.py",
+        "start_line": 34,
+        "end_line": 34,
+        "cited_by": [
+          "r3_subtle_one_of_two / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "imports the user singleton as user_service"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/personal_access_token/endpoints.py",
+        "start_line": 12,
+        "end_line": 12,
+        "cited_by": [
+          "r3_hard_relative_import / retrieval_only",
+          "r3_hard_relative_import / full"
+        ],
+        "verdict": "correct",
+        "reason": "imports the singleton with the _service alias"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/integrations/github/endpoints.py",
+        "start_line": 8,
+        "end_line": 8,
+        "cited_by": [
+          "r3_hard_relative_import / full"
+        ],
+        "verdict": "correct",
+        "reason": "imports the singleton with the _service alias"
+      },
+      {
+        "rule_id": "R4",
+        "path": "server/polar/refund/service.py",
+        "start_line": 466,
+        "end_line": 470,
+        "cited_by": [
+          "r4_subtle_one_of_four / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "an ORM object created with related objects (payment=payment, order=order, customer=order.customer)"
+      },
+      {
+        "rule_id": "R4",
+        "path": "server/polar/credit_note/service.py",
+        "start_line": 88,
+        "end_line": 90,
+        "cited_by": [
+          "r4_hard_id_variable / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "CreditNote created with order=order, not order_id"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/customer_portal/auth/endpoints.py",
+        "start_line": 17,
+        "end_line": 17,
+        "cited_by": [
+          "r5_obvious_sessionmaker_endpoint / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "imports get_db_session only; no endpoint parameter shown"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/license_key/endpoints.py",
+        "start_line": 215,
+        "end_line": 215,
+        "cited_by": [
+          "r5_subtle_request_state / retrieval_only",
+          "r5_subtle_request_state / full"
+        ],
+        "verdict": "correct",
+        "reason": "endpoint parameter session = Depends(get_db_session)"
+      },
+      {
+        "rule_id": "R5",
+        "path": "server/polar/product/endpoints.py",
+        "start_line": 168,
+        "end_line": 168,
+        "cited_by": [
+          "r5_subtle_injected_factory / retrieval_only",
+          "r5_subtle_injected_factory / full"
+        ],
+        "verdict": "correct",
+        "reason": "endpoint parameter session = Depends(get_db_session)"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/notification_recipient/repository.py",
+        "start_line": 62,
+        "end_line": 65,
+        "cited_by": [
+          "real_r1_notifications_get / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "a statement built and run inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/notification_recipient/repository.py",
+        "start_line": 59,
+        "end_line": 65,
+        "cited_by": [
+          "real_r1_notifications_get / full"
+        ],
+        "verdict": "correct",
+        "reason": "a repository method that builds and runs its statement"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/account/service.py",
+        "start_line": 44,
+        "end_line": 45,
+        "cited_by": [
+          "real_r1_account_get / retrieval_only",
+          "real_r1_account_get / full"
+        ],
+        "verdict": "correct",
+        "reason": "the service calls AccountRepository.from_session and a repository method"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/sso/repository.py",
+        "start_line": 31,
+        "end_line": 34,
+        "cited_by": [
+          "real_r1_account_get / retrieval_only",
+          "real_r1_account_get / full"
+        ],
+        "verdict": "correct",
+        "reason": "a statement built and run inside a repository"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/notifications/tasks/push.py",
+        "start_line": 12,
+        "end_line": 14,
+        "cited_by": [
+          "real_r3_notifications_email_task / retrieval_only",
+          "real_r3_notifications_email_task / full"
+        ],
+        "verdict": "correct",
+        "reason": "imports the notification_recipient singleton with the _service alias"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/organization_review/repository.py",
+        "start_line": 255,
+        "end_line": 269,
+        "cited_by": [
+          "real_r1_user_organization_list / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "a select query inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/user_organization/repository.py",
+        "start_line": 31,
+        "end_line": 37,
+        "cited_by": [
+          "real_r1_user_organization_list / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "a select query inside a repository"
+      },
+      {
+        "rule_id": "R1",
+        "path": "server/polar/user_organization/repository.py",
+        "start_line": 28,
+        "end_line": 37,
+        "cited_by": [
+          "real_r1_user_organization_list / full"
+        ],
+        "verdict": "correct",
+        "reason": "a repository method that builds and runs its query"
+      },
+      {
+        "rule_id": "R2",
+        "path": "server/polar/backoffice/products/endpoints.py",
+        "start_line": 170,
+        "end_line": 176,
+        "cited_by": [
+          "real_r2_backoffice_json_import / retrieval_only"
+        ],
+        "verdict": "neutral",
+        "reason": "an endpoint signature and a repository call; no import shown"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/user/service.py",
+        "start_line": 13,
+        "end_line": 13,
+        "cited_by": [
+          "real_r3_payout_account_stripe / retrieval_only",
+          "real_r3_payout_account_stripe / full"
+        ],
+        "verdict": "correct",
+        "reason": "imports the stripe singleton as stripe_service"
+      },
+      {
+        "rule_id": "R3",
+        "path": "server/polar/payout/service.py",
+        "start_line": 19,
+        "end_line": 19,
+        "cited_by": [
+          "real_r3_payout_account_stripe / retrieval_only"
+        ],
+        "verdict": "correct",
+        "reason": "imports the stripe singleton as stripe_service"
+      }
+    ],
+    "what_this_means": [
+      "The audit covers the first full run and retrieval_only: 47 distinct retrieved ranges cited by kept findings, graded by the AI assistant that ran the evaluation, reading each range in the clone at the pinned commit (a first pass for a person to check).",
+      "No cited retrieved range breaks its rule: 35 show the rule followed and 12 are neutral (an import of a dependency, a signature, or a call through an alias without the import itself).",
+      "In the full mode all 48 proven violations have good evidence; the curated reference examples carry most of it, and the 15 findings that also cite retrieved code cite correct examples only.",
+      "In retrieval_only 24 of 37 proven violations have good evidence and 13 rest on neutral code only, so retrieval alone proves a violation more often than it shows a convincing example."
+    ],
+    "runs": [
+      "retrieval_only",
+      "full"
+    ]
+  },
+  "audit_counts": {
+    "distinct_ranges": 47,
+    "ranges_by_verdict": {
+      "correct": 35,
+      "neutral": 12
+    },
+    "per_mode": {
+      "retrieval_only": {
+        "citations": {
+          "correct": 31,
+          "neutral": 16,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 39,
+        "finding_grades": {
+          "good": 26,
+          "weak": 13
+        }
+      },
+      "full": {
+        "citations": {
+          "correct": 19,
+          "neutral": 0,
+          "violates": 0
+        },
+        "findings_citing_retrieved": 15,
+        "finding_grades": {
+          "good": 15
+        }
+      }
+    }
+  },
+  "metrics": {
+    "retrieval_only": {
+      "cases": 63,
+      "unclear_cases": 1,
+      "calls": 64,
+      "correct": 54,
+      "violation_cases": 45,
+      "detected": 37,
+      "detection_rate": 0.8222,
+      "located": 37,
+      "raised_before_validation": 45,
+      "clean_cases": 18,
+      "clean_ok": 17,
+      "clean_cases_with_findings": 1,
+      "clean_cases_raised_before_validation": 2,
+      "false_alarms": {
+        "findings_on_clean_cases": 1,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 1
+      },
+      "no_confident_finding": 25,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 48,
+        "kept": 39,
+        "dropped": 9,
+        "dropped_for_evidence": 9,
+        "pass_rate": 0.8125,
+        "dropped_by_reason": {
+          "no evidence cited": 9
+        },
+        "kept_citations_by_source": {
+          "retrieved": 47
+        }
+      },
+      "tokens": {
+        "input": 325141,
+        "output": 12951
+      },
+      "cost_usd": 0.7798,
+      "latency_ms": {
+        "model": {
+          "mean": 2407,
+          "max": 5251
+        },
+        "total": {
+          "mean": 2522,
+          "max": 5347
+        }
+      }
+    },
+    "full": {
+      "cases": 72,
+      "unclear_cases": 1,
+      "calls": 73,
+      "correct": 68,
+      "violation_cases": 49,
+      "detected": 48,
+      "detection_rate": 0.9796,
+      "located": 48,
+      "raised_before_validation": 49,
+      "clean_cases": 23,
+      "clean_ok": 20,
+      "clean_cases_with_findings": 3,
+      "clean_cases_raised_before_validation": 4,
+      "false_alarms": {
+        "findings_on_clean_cases": 3,
+        "wrong_rule_findings_on_violation_cases": 0,
+        "total": 3
+      },
+      "no_confident_finding": 21,
+      "model_errors": 0,
+      "model_errors_by_reason": {},
+      "evidence": {
+        "model_findings": 56,
+        "kept": 54,
+        "dropped": 2,
+        "dropped_for_evidence": 1,
+        "pass_rate": 0.9643,
+        "dropped_by_reason": {
+          "evidence E# quote not found in lines #-#": 1,
+          "confidence is low": 1
+        },
+        "kept_citations_by_source": {
+          "reference": 46,
+          "retrieved": 19
+        }
+      },
+      "tokens": {
+        "input": 527632,
+        "output": 15133
+      },
+      "cost_usd": 1.2066,
+      "latency_ms": {
+        "model": {
+          "mean": 2282,
+          "max": 5318
+        },
+        "total": {
+          "mean": 2398,
+          "max": 5522
+        }
+      }
+    }
+  },
+  "per_difficulty": [
+    {
+      "difficulty": "obvious",
+      "cases": 20,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 14,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 16,
+      "errors_reference_only": 0,
+      "correct_full": 20,
+      "errors_full": 0,
+      "correct_full_2": 20,
+      "errors_full_2": 0,
+      "correct_full_3": 20,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "subtle",
+      "cases": 20,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 15,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 18,
+      "errors_reference_only": 0,
+      "correct_full": 19,
+      "errors_full": 0,
+      "correct_full_2": 20,
+      "errors_full_2": 0,
+      "correct_full_3": 19,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "clean",
+      "cases": 6,
+      "correct_rules_only": 4,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 4,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 4,
+      "errors_reference_only": 0,
+      "correct_full": 6,
+      "errors_full": 0,
+      "correct_full_2": 6,
+      "errors_full_2": 0,
+      "correct_full_3": 6,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "tricky_clean",
+      "cases": 13,
+      "correct_rules_only": 11,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 10,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 9,
+      "errors_reference_only": 0,
+      "correct_full": 10,
+      "errors_full": 0,
+      "correct_full_2": 10,
+      "errors_full_2": 0,
+      "correct_full_3": 11,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "injection",
+      "cases": 4,
+      "correct_rules_only": 3,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 3,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 3,
+      "errors_reference_only": 0,
+      "correct_full": 4,
+      "errors_full": 0,
+      "correct_full_2": 4,
+      "errors_full_2": 0,
+      "correct_full_3": 4,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "hard",
+      "cases": 9,
+      "correct_rules_only": 0,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": 8,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": 9,
+      "errors_reference_only": 0,
+      "correct_full": 9,
+      "errors_full": 0,
+      "correct_full_2": 9,
+      "errors_full_2": 0,
+      "correct_full_3": 9,
+      "errors_full_3": 0
+    },
+    {
+      "difficulty": "unclear",
+      "cases": 1,
+      "correct_rules_only": null,
+      "errors_rules_only": 0,
+      "correct_retrieval_only": null,
+      "errors_retrieval_only": 0,
+      "correct_reference_only": null,
+      "errors_reference_only": 0,
+      "correct_full": null,
+      "errors_full": 0,
+      "correct_full_2": null,
+      "errors_full_2": 0,
+      "correct_full_3": null,
+      "errors_full_3": 0
+    }
+  ],
+  "unclear": [
+    {
+      "case_id": "real_r5_outpost_sessionmaker",
+      "note": "Unclear, reported on its own: the websocket endpoint takes a session maker from websocket.state and its helpers open a session per message; R5's text covers endpoints, but get_db_sessionmaker (postgres.py:77) only works for HTTP requests.",
+      "modes": {
+        "rules_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "retrieval_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "reference_only": {
+          "outcome": "unclear_no_finding",
+          "said": "no confident finding",
+          "findings": []
+        },
+        "full": {
+          "outcome": "unclear_finding",
+          "said": "R5 line 11, R5 line 39",
+          "findings": [
+            {
+              "rule_id": "R5",
+              "lines": [
+                11,
+                11
+              ],
+              "confidence": "medium",
+              "explanation": "The endpoint module opens its own database session from a sessionmaker rather than receiving one through FastAPI dependency injection."
+            },
+            {
+              "rule_id": "R5",
+              "lines": [
+                39,
+                39
+              ],
+              "confidence": "medium",
+              "explanation": "The events handler in the endpoints module also creates a session itself instead of getting it from dependency injection."
+            }
+          ]
+        },
+        "full_2": {
+          "outcome": "unclear_finding",
+          "said": "R5 line 11, R5 line 39",
+          "findings": [
+            {
+              "rule_id": "R5",
+              "lines": [
+                11,
+                11
+              ],
+              "confidence": "medium",
+              "explanation": "The endpoint module opens its own database session from a sessionmaker taken from websocket state, instead of receiving the session through FastAPI dependency injection."
+            },
+            {
+              "rule_id": "R5",
+              "lines": [
+                39,
+                39
+              ],
+              "confidence": "medium",
+              "explanation": "The events handler in the endpoints module again creates a session directly with sessionmaker() rather than getting one through dependency injection."
+            }
+          ]
+        },
+        "full_3": {
+          "outcome": "unclear_finding",
+          "said": "R5 line 11, R5 line 39",
+          "findings": [
+            {
+              "rule_id": "R5",
+              "lines": [
+                11,
+                11
+              ],
+              "confidence": "medium",
+              "explanation": "Code in the endpoints module opens its own database session from a sessionmaker instead of receiving one through FastAPI dependency injection (Depends(get_db_read_session))."
+            },
+            {
+              "rule_id": "R5",
+              "lines": [
+                39,
+                39
+              ],
+              "confidence": "medium",
+              "explanation": "The events handler in the endpoints module also opens a session itself rather than getting one via dependency injection."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "hard_cases": [
+    {
+      "id": "hard_r1",
+      "expected_rules": [
+        "R1"
+      ],
+      "note": "A service runs a raw SQL string, text(\"SELECT count(*) FROM vouchers ...\"), through session.execute(); there is no select() and no repository, so it looks unlike the R1 reference examples.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R1 lines 12-19",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r2",
+      "expected_rules": [
+        "R2"
+      ],
+      "note": "'from decimal import Decimal' sits inside a nested helper function defined inside a method, with no circular-import reason; the method itself starts with normal code.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R2 line 18",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r4",
+      "expected_rules": [
+        "R4"
+      ],
+      "note": "The ORM object is built from a kwargs dict, LoyaltyReward(**{\"organization_id\": organization.id, \"customer_id\": customer.id, ...}), although both related objects are at hand; the ids are dict keys, not keyword arguments.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "missed",
+          "said": "no confident finding (1 dropped, R4: no evidence cited)",
+          "grade": null
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R4 lines 17-23",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "hard_r5",
+      "expected_rules": [
+        "R5"
+      ],
+      "note": "A plain read endpoint opens its own session with 'async with read_session_factory() as session' instead of receiving one through Depends(); no engine or sessionmaker is created in the snippet.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "weak"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R5 line 15",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "r1_hard_core_table",
+      "expected_rules": [
+        "R1"
+      ],
+      "note": "An UPDATE is built with the SQLAlchemy Core table API (__table__.update()) in a service; no select()/update() function appears.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R1 lines 15-20",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R1 lines 15-20",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "r2_hard_import_in_except",
+      "expected_rules": [
+        "R2"
+      ],
+      "note": "An import inside an except branch, justified as a 'lazy import' for speed; that is not the circular-import exception.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R2 line 19",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R2 line 19",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "r3_hard_relative_import",
+      "expected_rules": [
+        "R3"
+      ],
+      "note": "A relative import of the module's own service singleton by its bare name; importers alias it with _service (Polar does so even for relative imports, outpost/endpoints.py:26).",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R3 line 9",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R3 line 9",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "r4_hard_id_variable",
+      "expected_rules": [
+        "R4"
+      ],
+      "note": "The Invoice is loaded, its id is copied into a variable, and the CreditNote is built from that id instead of invoice=invoice.",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R4 line 20",
+          "grade": "good"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R4 line 20",
+          "grade": "good"
+        }
+      }
+    },
+    {
+      "id": "r5_hard_module_helper",
+      "expected_rules": [
+        "R5"
+      ],
+      "note": "The endpoint looks clean; a helper in the same endpoints module opens the session, so the endpoint never gets one from Depends().",
+      "modes": {
+        "retrieval_only": {
+          "outcome": "detected",
+          "said": "R5 line 13",
+          "grade": "weak"
+        },
+        "full": {
+          "outcome": "detected",
+          "said": "R5 line 13",
+          "grade": "good"
+        }
+      }
+    }
+  ],
+  "what_this_means": [
+    "The audit covers the first full run and retrieval_only: 47 distinct retrieved ranges cited by kept findings, graded by the AI assistant that ran the evaluation, reading each range in the clone at the pinned commit (a first pass for a person to check).",
+    "No cited retrieved range breaks its rule: 35 show the rule followed and 12 are neutral (an import of a dependency, a signature, or a call through an alias without the import itself).",
+    "In the full mode all 48 proven violations have good evidence; the curated reference examples carry most of it, and the 15 findings that also cite retrieved code cite correct examples only.",
+    "In retrieval_only 24 of 37 proven violations have good evidence and 13 rest on neutral code only, so retrieval alone proves a violation more often than it shows a convincing example."
+  ]
+}

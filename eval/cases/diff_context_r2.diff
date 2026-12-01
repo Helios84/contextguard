@@ -1,0 +1,12 @@
+diff --git a/server/polar/loyalty_tier/service.py b/server/polar/loyalty_tier/service.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/loyalty_tier/service.py
++++ b/server/polar/loyalty_tier/service.py
+@@ -11,6 +11,7 @@
+         from polar.loyalty_tier.rules import next_tier
+ 
+         tier.name = next_tier(tier.name)
++        tier.upgraded_at = customer.modified_at
+         return await repository.update(tier)
+ 
+ 

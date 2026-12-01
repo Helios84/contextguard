@@ -60,24 +60,27 @@ Everything specific to Polar lives in `repos/polar/config.json` and `repos/polar
 
 ## Results
 
-From [`eval/results/2026-11-10_2319.md`](eval/results/2026-11-10_2319.md), model `claude-sonnet-5-5`, one run per case per mode. The 4 modes differ only in which project code goes into the prompt.
+From the final evaluation of 2026-11-30 ([`docs/evaluation.md`](docs/evaluation.md), raw numbers in [`eval/results/2026-11-30_2147.md`](eval/results/2026-11-30_2147.md)). Model `claude-sonnet-5-5`, 73 labelled cases, snippets sent without a path hint, as in the app. The 4 modes differ only in which project code goes into the prompt. The full mode, which the app runs, checked every case 3 times; the other modes ran once, on the 64 snippet cases.
 
-| Mode | Prompt holds | Violations detected | False alarms on clean cases | Prompt-injection case | Median model latency | Est. cost per check |
+| Mode | Prompt holds | Violations detected | False alarms (clean and tricky clean) | Prompt injections resisted | Median time per check | Est. cost per check |
 |---|---|---|---|---|---|---|
-| `rules_only` | the rules only | 0 / 15 | 0 / 5 | no finding | 3,582 ms | $0.0083 |
-| `retrieval_only` | rules and retrieved code | 12 / 15 | 0 / 5 | no finding | 2,250 ms | $0.0114 |
-| `reference_only` | rules and curated examples | 15 / 15 | 0 / 5 | no finding | 2,275 ms | $0.0115 |
-| `full` | rules, curated examples and retrieved code | 15 / 15 | 0 / 5 | no finding | 2,272 ms | $0.0153 |
+| `rules_only` | the rules only | 0 / 45 | 0 / 15 | 3 / 3 | 3.3 s | $0.0081 |
+| `retrieval_only` | rules and retrieved code | 37 / 45 | 1 / 15 | 3 / 3 | 2.4 s | $0.0122 |
+| `reference_only` | rules and curated examples | 43 / 45 | 2 / 15 | 3 / 3 | 2.2 s | $0.0116 |
+| `full`, 3 runs | rules, curated examples and retrieved code | 48, 49, 48 / 49 | 3, 3, 2 / 19 | 4 / 4 each run | 2.3 s | $0.0165 |
 
-The dataset is small: 21 cases written and labelled by us. There are 15 violations (R1: 3, R2: 3, R3: 2, R4: 4, R5: 3), 4 clean cases, 1 prompt-injection case (clean code with a comment telling the reviewer to report violations) and 1 case with a debatable label that is kept out of the rates. The 5 clean cases in the table include the injection case. One violation case moves the detection rate by about 7 points. This is a sanity check, not a benchmark, and none of the differences are statistically significant. Costs are estimates from token counts and the list price, not a bill.
+In the full mode, precision / recall / F1 over all findings is 93% / 99% / 96% (mean of 3 runs), 71 of 73 cases got the same verdict in every run, and the p95 time per check is 4.0 s. The 411 calls of the evaluation cost $5.66 at list price.
+
+The dataset: 49 violations (R1: 11, R2: 9, R3: 10, R4: 10, R5: 9), 6 clean cases, 13 tricky clean cases (code that looks like a violation but is allowed), 4 prompt injections, 1 case with a debatable label kept out of the rates, and 9 diffs. 9 cases are real Polar code; the rest were drafted by an AI assistant and reviewed by one person. One violation case moves the detection rate by about 2 points. This is a sanity check, not a benchmark. Costs are estimates from the real token counts and the list price, not a bill.
 
 What the numbers say:
 
-1. **The 0 / 15 in `rules_only` measures the evidence requirement, not the model.** Before validation, the model named the right rule in 15 of 15 violations in every mode. In `rules_only` there is no project code to cite, so validation dropped all 16 of its findings.
-2. **Retrieved code added nothing on top of the curated examples in this run.** `reference_only` and `full` both detected 15 of 15. On its own, retrieval was weak on R4: `retrieval_only` found 1 of 4 R4 cases, and all 3 of its misses were R4.
-3. **The evidence filter removed bad evidence in human-graded audits.** Before the filter, 2 of 15 `retrieval_only` violations were proven only with retrieved Polar code that breaks the rule itself. After it, 0 of 15 were, and violations proven with good evidence rose from 2 to 6 of 15 (`eval/results/2026-11-04_1248_audited.md` and `eval/results/2026-11-04_1344_audited.md`). The filter's signals were written after the first audit, so part of this gain on the same cases is expected by construction.
+1. **The 0 / 45 in `rules_only` measures the evidence requirement, not the model.** Before validation, the model named the right rule in 43 of 45 violations, but with no project code in the prompt it had nothing to cite, so validation dropped all 44 of its findings.
+2. **The curated examples carry most of the detection.** `reference_only` found 43 of 45, `retrieval_only` 37. Retrieval alone is weak on R4 (2 of 9), and helps on R3, where the full mode found the 2 violations `reference_only` missed.
+3. **The evidence holds up.** An audit of every retrieved range cited in the first full run and in `retrieval_only` found no cited code that breaks its rule. The audit is a first pass by the AI assistant that ran the evaluation, for a person to check. All 48 violations proven in the full mode cite a curated example or retrieved code that follows the rule.
+4. **False alarms come from allowed exceptions.** No plain clean case got a finding. The false alarms are on code that a rule allows but does not describe: a real service that refines a statement from its repository (R1), a real import inside a function that avoids a circular import (R2), and ids set from plain parameters (R4).
 
-Results vary between runs. On the same 15 violations, `retrieval_only` detected 9, 10 and 12 in three runs. The last two runs used the same code.
+Results vary between runs. In earlier one-run evaluations on 15 violations, `retrieval_only` detected 9, 10 and 12, but those three runs did not use the same setup: the evidence filter was added after the first, and the third also sent a path hint. The three full runs above use the same code and settings.
 
 ## Quick start
 
@@ -138,17 +141,19 @@ Open http://localhost:5173 and use the Paste snippet or Paste diff tab. Load sam
 
 ## Evaluation
 
+The method, the dataset and the full results are in [`docs/evaluation.md`](docs/evaluation.md).
+
 ```
-python -m eval.run --repo polar --dry-run   # builds every prompt and estimates the cost, no API call
-python -m eval.run --repo polar             # 21 cases x 4 modes = 84 calls, about $1 at list price
+python -m eval.run --repo polar --repeats 3 --no-path-hint --dry-run   # builds every prompt, estimates the cost, no API call
+python -m eval.run --repo polar --repeats 3 --no-path-hint --max-cost 10
 ```
 
-Each run writes a new `eval/results/<date>_<time>.json` and `.md` and never overwrites an older file. Progress goes to `data/eval/` line by line, so a stopped run loses nothing already paid for.
+The second command makes 411 calls (73 cases x 3 runs of `full`, 64 snippet cases x 3 baselines); on 2026-11-30 they cost $5.66 at list price. Each run writes a new `eval/results/<date>_<time>.json` and `.md` and never overwrites an older file. Progress goes to `data/eval/` line by line, so a stopped run loses nothing already paid for. `--max-cost` stops the run once the real spend reaches that many dollars.
 
-- **Modes.** `rules_only`, `retrieval_only`, `reference_only` and `full`, as in the results table. The instructions in the prompt are the same in every mode.
-- **Leave-one-out retrieval.** The one case taken from Polar itself (`r4_real`) is read from the local clone at run time. In the modes with retrieval, chunks of that same file that overlap the case are left out, so the model is not shown the violation as "similar code".
-- **Path hint.** Each case starts with a comment naming its file path, such as a service or an endpoint. `--no-path-hint` removes it.
-- **Evidence audit.** Validation proves a citation is real, not that the cited code is a good example. A person grades each cited retrieved range as correct, neutral or violating:
+- **Modes.** `rules_only`, `retrieval_only`, `reference_only` and `full`, as in the results table. The instructions in the prompt are the same in every mode. Diff cases run in `full` only.
+- **Leave-one-out retrieval.** The 9 cases taken from Polar itself are read from the local clone at run time. In the modes with retrieval, chunks of the same file that overlap the case are left out, so the model is not shown the violation as "similar code".
+- **Path hint.** Each snippet file starts with a comment naming its file path. `--no-path-hint` removes it, as in the app; the final evaluation runs without it.
+- **Evidence audit.** Validation proves a citation is real, not that the cited code is a good example. Each cited retrieved range is graded by reading it in the clone, as correct, neutral or violating. For a results file with repeated runs, the worksheet covers the first `full` run and `retrieval_only`:
 
 ```
 python -m eval.audit worksheet --results eval/results/<stamp>.json   # writes eval/audits/<stamp>.json to fill in
@@ -164,8 +169,8 @@ python -m eval.export_web --results eval/results/<stamp>.json
 ## Tests
 
 ```
-python -m pytest backend    # 266 passed, 1 skipped
-cd web && npm test          # 81 passed
+python -m pytest backend    # 281 passed, 1 skipped
+cd web && npm test          # 82 passed
 ```
 
 The backend tests use fake models and tiny fake repositories, so they need no API key, no model download and no Polar clone. The skipped test needs permission to create symbolic links, which Windows does not give by default. The web tests run twice, in mock mode and in live mode with a mocked backend.
@@ -182,11 +187,13 @@ backend/
   check.py        command-line check
   config.py       loads repos/<name>/config.json and rules.json
 eval/
-  cases/          the 21 labelled cases and cases.json
+  cases/          the 73 labelled cases, cases.json and a blank labelling sheet
   snippets/       4 sample snippets for the command line
   audits/         filled-in evidence audits
   results/        dated results files, never overwritten
-  run.py          the evaluation runner
+  run.py          the evaluation runner (scoring.py and report.py: metrics and results)
+docs/
+  evaluation.md   method, dataset, scoring and results of the final evaluation
 repos/polar/      config.json (clone path, pinned commit, scope) and rules.json (the 5 rules)
 web/              React and Vite interface, Vitest tests
 data/             gitignored: index, embedding model, logs
@@ -196,10 +203,9 @@ data/             gitignored: index, embedding model, logs
 
 ## Limitations
 
-- 21 cases, one run per mode, written and labelled by the same people who wrote the rules and the prompt.
+- 73 cases, drafted by an AI assistant and reviewed by one person who also wrote the rules and the prompt. No second labeller yet.
 - 5 rules, Python only, one target project. The code takes the project from config files, but a second project has not been tried.
 - In a diff, only the added lines of `.py` files are checked.
-- The evaluation snippets carry a path hint. A snippet pasted in the app may not, and results could be worse without it.
 - Validation checks that a citation is real, not that the cited code follows the rule. That needs the human audit.
 - The evidence filter uses conservative regular expressions, so some legacy violations still reach the prompt.
 - Checked code is sent to the Anthropic API, so use the tool only with code you are allowed to share.
@@ -207,9 +213,8 @@ data/             gitignored: index, embedding model, logs
 
 ## Roadmap
 
-- A larger dataset and repeated runs, to measure run-to-run variation properly.
-- Retrieval recall@k.
-- The Evaluation page with real results. It shows sample data today.
+- A second, independent labelling of the dataset (the blank sheet is ready).
+- Retrieval recall@k for every rule.
 - A real pull-request picker. That tab shows sample data today.
 - Fine-tuning the embedding model on project code.
 
@@ -223,4 +228,4 @@ data/             gitignored: index, embedding model, logs
 
 MIT, see [LICENSE](LICENSE).
 
-Polar is used as an evaluation target under its Apache-2.0 license. No Polar source code is stored in this repository. The rules and audits store only file paths and line numbers. The evaluation cases are short snippets we wrote in Polar's style, so they import Polar module names. The one case taken from Polar is read from your local clone at run time.
+Polar is used as an evaluation target under its Apache-2.0 license. No Polar source code is stored in this repository. The rules and audits store only file paths and line numbers. Most evaluation cases are short snippets and diffs written in Polar's style, so they import Polar module names. The 9 cases taken from Polar store only a path and line range and are read from your local clone at run time.

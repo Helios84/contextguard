@@ -1,0 +1,29 @@
+diff --git a/server/polar/promo_banner/endpoints.py b/server/polar/promo_banner/endpoints.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/promo_banner/endpoints.py
++++ b/server/polar/promo_banner/endpoints.py
+@@ -1,11 +1,12 @@
+ from fastapi import Depends
+ 
+-from polar.auth.dependencies import WebUserRead
++from polar.auth.dependencies import WebUserRead, WebUserWrite
+ from polar.openapi import APITag
+ from polar.postgres import AsyncReadSession, get_db_read_session
+ from polar.promo_banner.schemas import PromoBannerRead
+ from polar.promo_banner.service import promo_banner as promo_banner_service
+ from polar.routing import APIRouter
++from polar.worker import AsyncSessionMaker
+ 
+ router = APIRouter(prefix="/promo-banners", tags=["storefront", APITag.private])
+ 
+@@ -17,3 +18,10 @@
+ ) -> PromoBannerRead | None:
+     banner = await promo_banner_service.get_active(session, auth_subject.subject.organization)
+     return PromoBannerRead.model_validate(banner) if banner else None
++
++
++@router.post("/{id}/archive", response_model=PromoBannerRead)
++async def archive(id: str, auth_subject: WebUserWrite) -> PromoBannerRead:
++    async with AsyncSessionMaker() as session:
++        banner = await promo_banner_service.archive(session, auth_subject, id)
++    return PromoBannerRead.model_validate(banner)

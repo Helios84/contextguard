@@ -4,9 +4,11 @@ Usage:
     python -m eval.export_web --results eval/results/<stamp>.json
                               [--audit eval/results/<stamp>_audited.json]
 
-Reads a results file written by `python -m eval.run` and, if given, the
-audit summary that `python -m eval.audit summary` wrote for the same results
-file. Writes two files that the web app imports at build time:
+Reads a results file written by `python -m eval.run` (format 2, or format 3
+with repeated runs of the full mode) and, if given, the audit summary that
+`python -m eval.audit summary` wrote for the same results file. For format 3
+the page gets one row per mode (the full mode's first run, as audited) and a
+summary of the full mode over all its runs. Writes two files that the web app imports at build time:
 
     web/src/data/evaluation.json   dataset, modes, headline numbers, limitations
     web/src/data/prices.json       the price table of eval/prices.json, for the
@@ -25,6 +27,7 @@ import hashlib
 import json
 import statistics
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -35,8 +38,9 @@ WEB_DATA_DIR = PROJECT_ROOT / "web" / "src" / "data"
 PRICES_FILE = Path(__file__).resolve().parent / "prices.json"
 EVALUATION_FILE = "evaluation.json"
 WEB_PRICES_FILE = "prices.json"
-FORMAT_VERSION = 1
-RESULTS_FORMAT = 2
+FORMAT_VERSION = 2
+RESULTS_FORMATS = (2, 3)
+DIFFICULTY_ORDER = ("obvious", "subtle", "hard", "clean", "tricky_clean", "injection", "real", "unclear")
 
 # How the page names each mode, in the order of eval.modes.ALL_MODES.
 MODE_LABELS = {
@@ -68,11 +72,12 @@ def _sha256(path: Path) -> str:
 
 def load_results(path: Path) -> dict[str, Any]:
     data = read_json(path)
-    if not isinstance(data, dict) or data.get("format_version") != RESULTS_FORMAT:
+    if not isinstance(data, dict) or data.get("format_version") not in RESULTS_FORMATS:
         raise ExportError(
-            f"{path.name} is not an eval results file (format_version {RESULTS_FORMAT})."
+            f"{path.name} is not an eval results file (format_version 2 or 3)."
         )
-    for key in ("modes_run", "modes", "cases", "model", "pinned_commit"):
+    per_mode = "modes" if data["format_version"] == 2 else "runs"
+    for key in ("modes_run", per_mode, "cases", "model", "pinned_commit"):
         if key not in data:
             raise ExportError(f"{path.name} has no {key!r}.")
     return data
@@ -126,8 +131,75 @@ def latency(results: dict[str, Any], mode: str) -> tuple[dict[str, Any], dict[st
     return _stats(model), _stats(total)
 
 
+def metrics_of(results: dict[str, Any], name: str) -> dict[str, Any]:
+    """The format-2 numbers of one mode (format 2) or one run (format 3)."""
+    if "modes" in results:
+        return results["modes"][name]
+    return results["runs"][name]["legacy"]
+
+
+def shown_modes(results: dict[str, Any]) -> list[str]:
+    """Format 2: every mode. Format 3: the first run of every mode (full, not full_2)."""
+    if "modes" in results:
+        return [m for m in results["modes_run"] if m in results["modes"]]
+    plan = results.get("plan") or []
+    firsts = {p["name"] for p in plan if p.get("repeat", 1) == 1} if plan else set(MODE_LABELS)
+    return [n for n in results["modes_run"] if n in results["runs"] and n in firsts]
+
+
+def dataset_of(results: dict[str, Any], first: dict[str, Any]) -> dict[str, Any]:
+    cases = results["cases"]
+    if "modes" in results:  # format 2: every mode ran every case
+        counts = {"violation": first.get("violation_cases", 0), "clean": first.get("clean_cases", 0),
+                  "unclear": first.get("unclear_cases", 0)}
+        return {
+            "cases": results.get("case_count", len(cases)),
+            **counts,
+            "by_difficulty": [{"difficulty": r["difficulty"], "cases": r["cases"]}
+                              for r in results.get("per_difficulty", [])],
+            "by_rule": [{"rule_id": r["rule_id"], "cases": r["cases"]} for r in results.get("per_rule", [])],
+        }
+    unclear = sum(c["difficulty"] == "unclear" for c in cases)
+    violation = sum(bool(c["expected_rules"]) and c["difficulty"] != "unclear" for c in cases)
+    difficulty = Counter(c["difficulty"] for c in cases)
+    rules = Counter(r for c in cases for r in c["expected_rules"])
+    return {
+        "cases": len(cases),
+        "violation": violation,
+        "clean": len(cases) - violation - unclear,
+        "unclear": unclear,
+        "by_difficulty": [{"difficulty": d, "cases": difficulty[d]} for d in DIFFICULTY_ORDER if difficulty[d]],
+        "by_rule": [{"rule_id": r, "cases": rules[r]} for r in results.get("rule_ids", []) if rules[r]],
+        "by_input_type": dict(Counter(c.get("input_type", "snippet") for c in cases)),
+        "by_source": dict(Counter(c.get("source", "synthetic") for c in cases)),
+    }
+
+
+def full_mode_summary(results: dict[str, Any]) -> dict[str, Any] | None:
+    """Format 3: the full mode over all its runs (mean, min and max of each rate)."""
+    full = results.get("full_summary")
+    if not full:
+        return None
+    ops = full["operational"]
+    total = ops["latency_ms"]["steps"]["total"]
+    st = full["stability"]
+    return {
+        "runs": len(full["runs"]),
+        "case_scores": full["case_scores"],
+        "finding_scores": full["finding_scores"],
+        "stability": {"same_verdict": st["same_verdict"], "cases": st["cases"],
+                      "share": st["same_verdict_share"]},
+        "latency_ms": {"p50": total["p50"], "p95": total["p95"], "max": total["max"]},
+        "model_time_share": ops["model_time_share"],
+        "calls": ops["calls"],
+        "errors": ops["errors"],
+        "cost_per_check_usd": ops["cost_per_check_usd"],
+        "total_cost_usd": round(sum(r["operational"]["cost_usd"] or 0 for r in results["runs"].values()), 4),
+    }
+
+
 def mode_summary(results: dict[str, Any], mode: str, audit: dict[str, Any] | None) -> dict[str, Any]:
-    m = results["modes"][mode]
+    m = metrics_of(results, mode)
     model_ms, total_ms = latency(results, mode)
     audited = audit is not None and mode in audit["main_table"]
     calls = m.get("calls") or 0
@@ -135,6 +207,7 @@ def mode_summary(results: dict[str, Any], mode: str, audit: dict[str, Any] | Non
     return {
         "id": mode,
         "label": MODE_LABELS.get(mode, mode),
+        "cases": m.get("cases"),
         "context": results.get("mode_context", {}).get(mode, ""),
         "used_by_app": mode == APP_MODE,
         "calls": calls,
@@ -163,10 +236,10 @@ def build_export(
     audit_path: Path | None = None,
     repos_dir: Path = REPOS_DIR,
 ) -> dict[str, Any]:
-    modes = [m for m in results["modes_run"] if m in results["modes"]]
+    modes = shown_modes(results)
     if not modes:
         raise ExportError(f"{results_path.name} has no mode results.")
-    first = results["modes"][modes[0]]
+    first = metrics_of(results, modes[0])
     price = results.get("price")
     index = results.get("index", {})
     return {
@@ -186,20 +259,7 @@ def build_export(
         },
         "rules_checked": results.get("rules_checked"),
         "rule_ids": results.get("rule_ids", []),
-        "dataset": {
-            "cases": results.get("case_count", len(results["cases"])),
-            "violation": first.get("violation_cases", 0),
-            "clean": first.get("clean_cases", 0),
-            "unclear": first.get("unclear_cases", 0),
-            "by_difficulty": [
-                {"difficulty": row["difficulty"], "cases": row["cases"]}
-                for row in results.get("per_difficulty", [])
-            ],
-            "by_rule": [
-                {"rule_id": row["rule_id"], "cases": row["cases"]}
-                for row in results.get("per_rule", [])
-            ],
-        },
+        "dataset": dataset_of(results, first),
         "setup": {
             "path_hint": bool(results.get("path_hint_used")),
             "retrieval_top_k": results.get("retrieval_top_k"),
@@ -210,8 +270,22 @@ def build_export(
         "audited": audit is not None,
         "price_basis": price["basis"] if price else None,
         "modes": [mode_summary(results, mode, audit) for mode in modes],
-        "limitations": list(results.get("limitations", [])),
+        "full_mode": full_mode_summary(results),
+        "limitations": [ui_text(text) for text in results.get("limitations", [])],
     }
+
+
+# The interface never uses the word "AI" (see the product-text tests in web/), so that
+# it cannot be read as an AI-detection tool. Results files written before report.py
+# changed its wording still say "an AI assistant" in one limitation; the page shows the
+# same fact in the interface's words.
+UI_WORDING = {"an AI assistant": "a language-model assistant"}
+
+
+def ui_text(text: str) -> str:
+    for old, new in UI_WORDING.items():
+        text = text.replace(old, new)
+    return text
 
 
 def web_prices(path: Path = PRICES_FILE) -> dict[str, Any]:

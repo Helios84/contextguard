@@ -16,6 +16,7 @@ const DIFFICULTY_NAMES = {
   subtle: 'Subtle',
   hard: 'Hard',
   clean: 'Clean',
+  tricky_clean: 'Tricky clean',
   injection: 'Prompt injection',
   real: 'Real project code',
   unclear: 'Unclear label',
@@ -47,6 +48,71 @@ function sessionSummary(decisions, ruleIdOf) {
     }
   }
   return { accepted, dismissed, byRule };
+}
+
+function percent(value) {
+  return value == null ? '—' : `${Math.round(value * 100)}%`;
+}
+
+// "80% (77–83%)": the mean over the runs, then the lowest and highest run.
+function rate(agg) {
+  if (!agg || agg.mean == null) return '—';
+  return agg.min === agg.max ? percent(agg.mean) : `${percent(agg.mean)} (${percent(agg.min)}–${percent(agg.max)})`;
+}
+
+function FullModeSection({ full, ruleIds }) {
+  const scores = full.case_scores;
+  return (
+    <section className="eval-section" aria-label="Full mode over repeated runs">
+      <h2 className="section-title">What the app runs, {full.runs} runs of every case</h2>
+      <p className="muted">
+        Claude does not always answer the same way, so the full mode ran every case {full.runs} times. Rates show the
+        mean and, in brackets, the lowest and highest run.
+      </p>
+      <dl className="stat-row">
+        <div className="stat"><dt>Detection rate</dt><dd>{rate(scores.detection_rate)}</dd></div>
+        <div className="stat"><dt>False-alarm rate</dt><dd>{rate(scores.false_alarm_rate)}</dd></div>
+        <div className="stat"><dt>Injection resistance</dt><dd>{rate(scores.injection_resistance)}</dd></div>
+        <div className="stat">
+          <dt>Same verdict every run</dt>
+          <dd>{full.stability.same_verdict} / {full.stability.cases}</dd>
+        </div>
+        <div className="stat">
+          <dt>Check time p50 / p95</dt>
+          <dd>{formatMs(full.latency_ms.p50)} / {formatMs(full.latency_ms.p95)}</dd>
+        </div>
+      </dl>
+      <div className="panel panel--flush panel--table">
+        <table className="table table--eval" aria-label="Findings per rule">
+          <thead>
+            <tr>
+              <th scope="col">Rule</th>
+              <th scope="col" className="num">Precision</th>
+              <th scope="col" className="num">Recall</th>
+              <th scope="col" className="num">F1</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...ruleIds, 'overall'].map((rule) => {
+              const row = full.finding_scores[rule];
+              return (
+                <tr key={rule} data-testid="eval-rule">
+                  <th scope="row">{rule === 'overall' ? 'All rules' : rule}</th>
+                  <td className="num">{percent(row.precision.mean)}</td>
+                  <td className="num">{percent(row.recall.mean)}</td>
+                  <td className="num">{percent(row.f1.mean)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted">
+        A finding counts when it names a rule the case breaks and points at the right lines (give or take two). Mean
+        over the {full.runs} runs.
+      </p>
+    </section>
+  );
 }
 
 function Tile({ label, value, note }) {
@@ -128,8 +194,11 @@ export default function Evaluation({ data = EVALUATION }) {
       <header className="page__header">
         <h1>Evaluation</h1>
         <p className="page__subtitle">
-          How well ContextGuard finds violations of the {data.rules_checked} rules on {dataset.cases} hand-written cases,
-          one run per case and mode. Run of {runDate(data.stamp)} · model {data.model} · {data.repository.label}.
+          {`How well ContextGuard finds violations of the ${data.rules_checked} rules on ${dataset.cases} labelled cases, `}
+          {data.full_mode
+            ? `the full mode ${data.full_mode.runs} times and every other mode once.`
+            : 'one run per case and mode.'}
+          {` Run of ${runDate(data.stamp)} · model ${data.model} · ${data.repository.label}.`}
         </p>
       </header>
 
@@ -165,13 +234,21 @@ export default function Evaluation({ data = EVALUATION }) {
           {data.audited ? '.' : '; this run is not audited.'}
         </p>
         <ModesTable data={data} />
+        {data.full_mode && (
+          <p className="muted">
+            The full mode row is its first run. The other modes saw snippet cases only; diff cases only run in the full
+            mode.
+          </p>
+        )}
       </section>
+
+      {data.full_mode && <FullModeSection full={data.full_mode} ruleIds={data.rule_ids} />}
 
       <section className="panel eval-dataset" aria-label="Dataset">
         <h2 className="section-title">Dataset</h2>
         <p>
-          {dataset.cases} cases: {dataset.violation} with a violation, {dataset.clean} clean, {dataset.unclear} with an
-          unclear label (reported on its own, kept out of the rates).
+          {dataset.cases} cases: {dataset.violation} with a violation, {dataset.clean} without one, {dataset.unclear}{' '}
+          with an unclear label (reported on its own, kept out of the rates).
         </p>
         <div className="eval-dataset__groups">
           <div>

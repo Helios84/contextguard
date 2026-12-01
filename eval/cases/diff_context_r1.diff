@@ -1,0 +1,15 @@
+diff --git a/server/polar/sales_report/service.py b/server/polar/sales_report/service.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/sales_report/service.py
++++ b/server/polar/sales_report/service.py
+@@ -13,7 +13,9 @@
+             Order.organization_id == organization.id
+         )
+         result = await session.execute(statement)
+-        return result.scalar_one()
++        count = result.scalar_one()
++        log.info("sales_report.order_count", organization_id=organization.id, count=count)
++        return count
+ 
+ 
+ sales_report = SalesReportService()

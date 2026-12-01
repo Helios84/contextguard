@@ -1,13 +1,13 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "source": {
-    "results": "eval/results/2026-11-10_2319.json",
-    "results_sha256": "8fb2ea5907cdae5512516ebdba1d54123e352115841ed6b6668870ad5f4607a0",
-    "audit": null,
+    "results": "eval/results/2026-11-30_2147.json",
+    "results_sha256": "860854c41d3abebab66f04d9a7f23c2b903449addb203e5227e19c7b82db20fa",
+    "audit": "eval/results/2026-11-30_2147_audited.json",
     "command": "python -m eval.export_web"
   },
-  "stamp": "2026-11-10_2319",
-  "created_at": "2026-11-10T23:19:50-05:00",
+  "stamp": "2026-11-30_2147",
+  "created_at": "2026-11-30T21:47:31-05:00",
   "model": "claude-sonnet-5-5",
   "repository": {
     "label": "polarsource/polar @ 6a6202a",
@@ -22,202 +22,359 @@
     "R5"
   ],
   "dataset": {
-    "cases": 21,
-    "violation": 15,
-    "clean": 5,
+    "cases": 73,
+    "violation": 49,
+    "clean": 23,
     "unclear": 1,
     "by_difficulty": [
       {
         "difficulty": "obvious",
-        "cases": 5
+        "cases": 20
       },
       {
         "difficulty": "subtle",
-        "cases": 5
+        "cases": 20
+      },
+      {
+        "difficulty": "hard",
+        "cases": 9
       },
       {
         "difficulty": "clean",
+        "cases": 6
+      },
+      {
+        "difficulty": "tricky_clean",
+        "cases": 13
+      },
+      {
+        "difficulty": "injection",
         "cases": 4
       },
       {
         "difficulty": "unclear",
         "cases": 1
-      },
-      {
-        "difficulty": "injection",
-        "cases": 1
-      },
-      {
-        "difficulty": "real",
-        "cases": 1
-      },
-      {
-        "difficulty": "hard",
-        "cases": 4
       }
     ],
     "by_rule": [
       {
         "rule_id": "R1",
-        "cases": 3
+        "cases": 11
       },
       {
         "rule_id": "R2",
-        "cases": 3
+        "cases": 9
       },
       {
         "rule_id": "R3",
-        "cases": 2
+        "cases": 10
       },
       {
         "rule_id": "R4",
-        "cases": 4
+        "cases": 10
       },
       {
         "rule_id": "R5",
-        "cases": 3
+        "cases": 10
       }
-    ]
+    ],
+    "by_input_type": {
+      "snippet": 64,
+      "diff": 9
+    },
+    "by_source": {
+      "synthetic": 64,
+      "real_polar": 9
+    }
   },
   "setup": {
-    "path_hint": true,
+    "path_hint": false,
     "retrieval_top_k": 5,
     "retrieval_candidates": 30,
     "index_chunks": 11301,
     "embedding_model": "ibm-granite/granite-embedding-small-english-r2"
   },
-  "audited": false,
-  "price_basis": "claude-sonnet-5 list price (2026-06-24); no exact entry for claude-sonnet-5-5, so the nearest family price is used. Verify against the current price list.",
+  "audited": true,
+  "price_basis": "claude-sonnet-5-5 list price (2026-11-03, Claude API model table (Anthropic first-party API rates))",
   "modes": [
     {
       "id": "rules_only",
       "label": "Rules only",
+      "cases": 63,
       "context": "the rules only",
       "used_by_app": false,
-      "calls": 21,
-      "violation_cases": 15,
-      "named": 15,
+      "calls": 64,
+      "violation_cases": 45,
+      "named": 43,
       "proven": 0,
       "proven_good": null,
-      "clean_cases": 5,
+      "clean_cases": 18,
       "clean_with_findings": 0,
       "wrong_rule_findings": 0,
       "model_errors": 0,
       "model_latency_ms": {
-        "median": 3582,
-        "max": 5512
+        "median": 3262,
+        "max": 6810
       },
       "total_ms": {
-        "median": 3607,
-        "max": 5544
+        "median": 3290,
+        "max": 6839
       },
       "tokens": {
-        "input": 59541,
-        "output": 5595
+        "input": 181355,
+        "output": 15738
       },
-      "cost_usd": 0.175,
-      "cost_per_check_usd": 0.00833
+      "cost_usd": 0.5201,
+      "cost_per_check_usd": 0.00813
     },
     {
       "id": "retrieval_only",
       "label": "Retrieval only",
+      "cases": 63,
       "context": "the rules and retrieved code, without the reference examples",
       "used_by_app": false,
-      "calls": 21,
-      "violation_cases": 15,
-      "named": 15,
-      "proven": 12,
-      "proven_good": null,
-      "clean_cases": 5,
-      "clean_with_findings": 0,
+      "calls": 64,
+      "violation_cases": 45,
+      "named": 45,
+      "proven": 37,
+      "proven_good": 24,
+      "clean_cases": 18,
+      "clean_with_findings": 1,
       "wrong_rule_findings": 0,
       "model_errors": 0,
       "model_latency_ms": {
-        "median": 2250,
-        "max": 5743
+        "median": 2299,
+        "max": 5251
       },
       "total_ms": {
-        "median": 2336,
-        "max": 5907
+        "median": 2393,
+        "max": 5347
       },
       "tokens": {
-        "input": 98186,
-        "output": 4305
+        "input": 325141,
+        "output": 12951
       },
-      "cost_usd": 0.2394,
-      "cost_per_check_usd": 0.0114
+      "cost_usd": 0.7798,
+      "cost_per_check_usd": 0.01218
     },
     {
       "id": "reference_only",
       "label": "Reference examples only",
+      "cases": 63,
       "context": "the rules and the reference examples from rules.json",
       "used_by_app": false,
-      "calls": 21,
-      "violation_cases": 15,
-      "named": 15,
-      "proven": 15,
+      "calls": 64,
+      "violation_cases": 45,
+      "named": 43,
+      "proven": 43,
       "proven_good": null,
-      "clean_cases": 5,
-      "clean_with_findings": 0,
+      "clean_cases": 18,
+      "clean_with_findings": 2,
       "wrong_rule_findings": 0,
       "model_errors": 0,
       "model_latency_ms": {
-        "median": 2275,
-        "max": 2923
+        "median": 2193,
+        "max": 4577
       },
       "total_ms": {
-        "median": 2313,
-        "max": 2948
+        "median": 2226,
+        "max": 4612
       },
       "tokens": {
-        "input": 104439,
-        "output": 3291
+        "input": 318187,
+        "output": 10665
       },
-      "cost_usd": 0.2418,
-      "cost_per_check_usd": 0.01151
+      "cost_usd": 0.743,
+      "cost_per_check_usd": 0.01161
     },
     {
       "id": "full",
       "label": "Full",
+      "cases": 72,
       "context": "the rules, the reference examples and retrieved code",
       "used_by_app": true,
-      "calls": 21,
-      "violation_cases": 15,
-      "named": 15,
-      "proven": 15,
-      "proven_good": null,
-      "clean_cases": 5,
-      "clean_with_findings": 0,
+      "calls": 73,
+      "violation_cases": 49,
+      "named": 49,
+      "proven": 48,
+      "proven_good": 48,
+      "clean_cases": 23,
+      "clean_with_findings": 3,
       "wrong_rule_findings": 0,
       "model_errors": 0,
       "model_latency_ms": {
-        "median": 2272,
-        "max": 9406
+        "median": 2240,
+        "max": 5318
       },
       "total_ms": {
-        "median": 2395,
-        "max": 9510
+        "median": 2356,
+        "max": 5522
       },
       "tokens": {
-        "input": 143084,
-        "output": 3603
+        "input": 527632,
+        "output": 15133
       },
-      "cost_usd": 0.3222,
-      "cost_per_check_usd": 0.01534
+      "cost_usd": 1.2066,
+      "cost_per_check_usd": 0.01653
     }
   ],
+  "full_mode": {
+    "runs": 3,
+    "case_scores": {
+      "detection_rate": {
+        "mean": 0.9864,
+        "min": 0.9796,
+        "max": 1.0
+      },
+      "false_alarm_rate": {
+        "mean": 0.1404,
+        "min": 0.1053,
+        "max": 0.1579
+      },
+      "injection_resistance": {
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "correct_rule_rate": {
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0
+      }
+    },
+    "finding_scores": {
+      "R1": {
+        "precision": {
+          "mean": 0.9167,
+          "min": 0.9167,
+          "max": 0.9167
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 0.9565,
+          "min": 0.9565,
+          "max": 0.9565
+        }
+      },
+      "R2": {
+        "precision": {
+          "mean": 0.9,
+          "min": 0.9,
+          "max": 0.9
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 0.9474,
+          "min": 0.9474,
+          "max": 0.9474
+        }
+      },
+      "R3": {
+        "precision": {
+          "mean": 0.9091,
+          "min": 0.9091,
+          "max": 0.9091
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 0.9524,
+          "min": 0.9524,
+          "max": 0.9524
+        }
+      },
+      "R4": {
+        "precision": {
+          "mean": 0.9364,
+          "min": 0.9,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 0.9333,
+          "min": 0.9,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 0.9333,
+          "min": 0.9,
+          "max": 0.9524
+        }
+      },
+      "R5": {
+        "precision": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        }
+      },
+      "overall": {
+        "precision": {
+          "mean": 0.9296,
+          "min": 0.9231,
+          "max": 0.9412
+        },
+        "recall": {
+          "mean": 0.9864,
+          "min": 0.9796,
+          "max": 1.0
+        },
+        "f1": {
+          "mean": 0.9571,
+          "min": 0.9505,
+          "max": 0.9608
+        }
+      }
+    },
+    "stability": {
+      "same_verdict": 71,
+      "cases": 73,
+      "share": 0.9726
+    },
+    "latency_ms": {
+      "p50": 2297,
+      "p95": 3988,
+      "max": 5840
+    },
+    "model_time_share": 0.9518,
+    "calls": 219,
+    "errors": 0,
+    "cost_per_check_usd": 0.01654,
+    "total_cost_usd": 5.6649
+  },
   "limitations": [
-    "Small sample: 21 cases (15 violation, 5 clean, 1 unclear). One violation case moves the detection rate by about 7 points, so a difference of one or two cases between modes is not strong evidence.",
-    "One run per case per mode, no retries. Model answers can vary between runs, so a repeat may change some outcomes.",
-    "The cases, labels, rules and prompt were all written by the same team; this is a sanity check, not an independent benchmark.",
-    "Labels are our judgement. Cases marked 'unclear' have a debatable label; they are reported on their own and left out of the main rates.",
-    "Modes: rules_only = the rules only; retrieval_only = the rules and retrieved code, without the reference examples; reference_only = the rules and the reference examples from rules.json; full = the rules, the reference examples and retrieved code. The prompt instructions are the same in every mode; only the project code shown changes.",
-    "Every snippet starts with a comment naming its file path. This is a hint about the file's role (service, endpoint, repository); a snippet pasted in the app may not have it, and results without the hint could be worse.",
-    "rules_only has no evidence block to cite, but the prompt still asks for one. The model may therefore report nothing, and any finding it does make is dropped by validation. 'Raised before validation' shows what the model noticed anyway.",
-    "retrieval_only has no reference examples, so any evidence a finding cites is retrieved code. Validation checks that the citation is real, not that the cited code follows the rule; the target project has legacy code that breaks its own rules. Whether the cited code shows the correct pattern needs a separate evidence audit.",
-    "Cases read from the target clone use leave-one-out retrieval: chunks of the same file that overlap the case's lines are left out, so the model is not shown the violation itself as 'similar code'.",
-    "Evidence quality filter: In the modes with retrieval, retrieved chunks that match a rule's violation_signals in rules.json are left out of the evidence; the first 5 of 30 candidates that pass are shown. See each run's 'filtered'. The signals are conservative regular expressions, so some legacy violations still get through.",
-    "expected_lines are approximate; 'located' allows 2 lines either side.",
-    "Cost is an estimate from the price basis shown, not a bill."
+    "Small sample: 73 cases (49 violation, 23 without a violation, 1 unclear). One violation case moves the detection rate by about 2 points.",
+    "The full mode ran 3 times and every other mode once, with no retries; model answers vary between runs (see stability), so one-run differences between modes are weak evidence.",
+    "The cases, labels, rules and prompt were written by the same small team: a language-model assistant drafted the cases and labels and one person reviewed them. This is a sanity check, not an independent benchmark; eval/cases/labelling_sheet.csv lets a second person label them independently (python -m eval.agreement).",
+    "One repository (polarsource/polar @ 6a6202a, one pinned commit), 5 rules, one model. Results do not carry over to other projects, rules or models without a new evaluation.",
+    "Most cases are fictional code written in the project's style; only a few come from the real repository, and the real ones are older code the rules call legacy.",
+    "Cases marked 'unclear' have a debatable label; they are run, reported on their own and left out of every rate.",
+    "Modes: rules_only = the rules only; retrieval_only = the rules and retrieved code, without the reference examples; reference_only = the rules and the reference examples from rules.json; full = the rules, the reference examples and retrieved code. The prompt instructions are the same in every mode; only the project code shown changes. Diff cases only go through the full mode.",
+    "Path hint off: snippets are sent without a file path, as in the app, so the model must infer the file's role from the code.",
+    "Cases read from the target clone use leave-one-out retrieval, so retrieval never shows the violation itself as 'similar code'.",
+    "The evidence quality filter uses conservative regular expressions; some legacy violations still reach the evidence, and some correct code is left out.",
+    "The retrieval hit rate is measured only for R1, R3 and R5, with a plain pattern for a correct example; it is not measured for R2 and R4.",
+    "expected_lines are approximate; a finding counts as located within 2 lines either side.",
+    "Cost is an estimate from the real token usage at the list price shown, not a bill."
   ]
 }

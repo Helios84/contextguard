@@ -17,9 +17,11 @@ Each kept finding is then graded by its citations:
     bad   every citation violates the rule ("proven, but with bad evidence")
 
 Usage:
-    python -m eval.audit worksheet --results eval/results/<stamp>.json
+    python -m eval.audit worksheet --results eval/results/<stamp>.json [--runs full,retrieval_only]
         writes eval/audits/<stamp>.json, one item per (rule, cited range)
-        with an empty verdict, to be filled in by hand
+        with an empty verdict, to be filled in by hand. For a results file of
+        format 3 it covers the runs "full" (the first full run) and
+        "retrieval_only" unless --runs names others
     python -m eval.audit summary --results eval/results/<stamp>.json
         reads the filled-in audit file and writes
         eval/results/<stamp>_audited.json and .md
@@ -89,25 +91,40 @@ class AuditFile(_Strict):
     note: str
     items: list[AuditItem]
     what_this_means: list[str] = []
+    runs: list[str] | None = None  # the runs the audit covers; None: every run
 
 
 # ---- reading a results file -------------------------------------------------
 
 
-_CASE_FIELDS = ("id", "file", "source", "expected_rules", "expected_lines", "difficulty", "note")
+# Case fields as results files store them; "note" is the first dataset's name
+# for the rationale (Case reads both).
+_CASE_FIELDS = frozenset(Case.model_fields) | {"note"}
 
 
-def load_results(path: Path) -> tuple[dict[str, Any], list[Case], dict[str, dict[str, CaseRun]]]:
-    """The report, its cases, and its runs (mode -> case id -> run)."""
+def load_results(
+    path: Path, only: list[str] | None = None
+) -> tuple[dict[str, Any], list[Case], dict[str, dict[str, CaseRun]]]:
+    """The report, its cases, and its runs (run name -> case id -> run), limited to the
+    runs in `only` when given. A run need not hold every case."""
     report = read_json(path)
     cases: list[Case] = []
-    runs: dict[str, dict[str, CaseRun]] = {m: {} for m in report["modes_run"]}
+    names = [m for m in report["modes_run"] if only is None or m in only]
+    runs: dict[str, dict[str, CaseRun]] = {m: {} for m in names}
     for row in report["cases"]:
-        case = Case.model_validate({k: row[k] for k in _CASE_FIELDS})
+        case = Case.model_validate({k: v for k, v in row.items() if k in _CASE_FIELDS})
         cases.append(case)
-        for mode in report["modes_run"]:
-            runs[mode][case.id] = CaseRun.model_validate(row["runs"][mode])
+        for mode in names:
+            if mode in row["runs"]:
+                runs[mode][case.id] = CaseRun.model_validate(row["runs"][mode])
     return report, cases, runs
+
+
+def default_runs(report: dict[str, Any]) -> list[str] | None:
+    """Format 3: the first full run and retrieval_only; earlier formats: every run."""
+    if report.get("format_version", 2) < 3:
+        return None
+    return [m for m in ("full", "retrieval_only") if m in report["modes_run"]]
 
 
 def _key(finding: FindingRecord, path: str, start: int, end: int) -> Key:
@@ -120,15 +137,19 @@ def retrieved_citations(
     """Every retrieved range cited by a kept finding, in any mode."""
     for case in cases:
         for mode, by_case in runs.items():
+            if case.id not in by_case:
+                continue
             for finding in by_case[case.id].findings:
                 for e in finding.evidence:
                     if e.source == "retrieved":
                         yield case, mode, finding, _key(finding, e.path, e.start_line, e.end_line)
 
 
-def worksheet(results_path: Path) -> AuditFile:
+def worksheet(results_path: Path, only: list[str] | None = None) -> AuditFile:
     """An audit file with one empty item per distinct (rule, cited range)."""
-    _, cases, runs = load_results(results_path)
+    if only is None:
+        only = default_runs(read_json(results_path))
+    _, cases, runs = load_results(results_path, only)
     items: dict[Key, AuditItem] = {}
     for case, mode, _, key in retrieved_citations(cases, runs):
         item = items.get(key)
@@ -149,6 +170,7 @@ def worksheet(results_path: Path) -> AuditFile:
         "followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), "
         "with a one-line reason. Do not paste repository code here.",
         items=list(items.values()),
+        runs=list(runs) if only is not None else None,
     )
 
 
@@ -197,9 +219,9 @@ def main_table(
     cases: Sequence[Case], runs: dict[str, dict[str, CaseRun]], judged: dict[Key, Verdict]
 ) -> dict[str, dict[str, int]]:
     """Per mode, over scored violation cases: named, proven, and proven by grade."""
-    violation = [c for c in cases if c.is_violation and not c.is_unclear]
     table = {}
     for mode, by_case in runs.items():
+        violation = [c for c in cases if c.is_violation and not c.is_unclear and c.id in by_case]
         grades = Counter(case_grade(c, by_case[c.id], judged) for c in violation)
         table[mode] = {
             "violation_cases": len(violation),
@@ -220,7 +242,7 @@ def audit_counts(audit: AuditFile, cases: Sequence[Case], runs: dict[str, dict[s
         citations = Counter(
             judged[key] for case, m, _, key in retrieved_citations(cases, runs) if m == mode
         )
-        findings = [f for c in cases for f in by_case[c.id].findings]
+        findings = [f for c in cases if c.id in by_case for f in by_case[c.id].findings]
         uses_retrieved = [f for f in findings if any(e.source == "retrieved" for e in f.evidence)]
         per_mode[mode] = {
             "citations": {v: citations.get(v, 0) for v in ("correct", "neutral", "violates")},
@@ -243,12 +265,17 @@ def build_summary(results_path: Path, audit: AuditFile) -> dict[str, Any]:
                          "(or the results file changed).")
     if not audit.what_this_means:
         raise AuditError("The audit file has no 'what_this_means' sentences yet.")
-    report, cases, runs = load_results(results_path)
+    report, cases, runs = load_results(results_path, audit.runs)
     judged = verdicts(audit)
     grades = {
-        mode: {c.id: case_grade(c, by_case[c.id], judged) for c in cases if c.is_violation}
+        mode: {c.id: case_grade(c, by_case[c.id], judged)
+               for c in cases if c.is_violation and c.id in by_case}
         for mode, by_case in runs.items()
     }
+    if "modes" in report:  # format 2
+        metrics = {m: report["modes"][m] for m in runs}
+    else:  # format 3: the format-2 numbers of each run
+        metrics = {m: report["runs"][m]["legacy"] for m in runs}
     keep = ("created_at", "stamp", "repo", "repo_label", "pinned_commit", "model",
             "rules_checked", "rule_ids", "system_prompt_sha256", "mode_context",
             "retrieval_top_k", "index", "cases_file", "path_hint_used", "path_hint",
@@ -257,19 +284,21 @@ def build_summary(results_path: Path, audit: AuditFile) -> dict[str, Any]:
         "format_version": FORMAT_VERSION,
         "results_file": {"name": results_path.name, "sha256": audit.results_sha256},
         **{k: report[k] for k in keep},
+        "modes_run": list(runs),
+        "audited_runs": audit.runs,
         "evidence_filter": report.get("evidence_filter"),  # absent before Stage 7
         "main_table": main_table(cases, runs, judged),
         "case_grades": grades,
         "difficulty_by_case": {c.id: c.difficulty for c in cases},
         "audit": audit.model_dump(),
         "audit_counts": audit_counts(audit, cases, runs, judged),
-        "metrics": {m: report["modes"][m] for m in report["modes_run"]},
+        "metrics": metrics,
         "per_difficulty": report["per_difficulty"],
         "unclear": report["unclear"],
         "hard_cases": [
-            {"id": c.id, "expected_rules": c.expected_rules, "note": c.note,
+            {"id": c.id, "expected_rules": c.expected_rules, "note": c.rationale,
              "modes": {m: {"outcome": outcome(c, runs[m][c.id]), "said": describe(runs[m][c.id]),
-                           "grade": grades[m].get(c.id)} for m in runs}}
+                           "grade": grades[m].get(c.id)} for m in runs if c.id in runs[m]}}
             for c in cases if c.difficulty == "hard"
         ],
         "what_this_means": audit.what_this_means,
@@ -351,7 +380,8 @@ def render_summary(summary: dict[str, Any]) -> str:
     for u in summary["unclear"]:
         out += [f"Unclear case **{u['case_id']}** (not in any rate): {u['note']}", ""]
         out += _table(["Mode", "Outcome", "What the model said"],
-                      [[m, u["modes"][m]["outcome"], u["modes"][m]["said"]] for m in modes])
+                      [[m, u["modes"][m]["outcome"], u["modes"][m]["said"]]
+                       for m in modes if m in u["modes"]])
 
     out += ["## 3. Per difficulty", "",
             "Correct cases per mode. For violation groups in modes that can cite evidence, "
@@ -373,7 +403,7 @@ def render_summary(summary: dict[str, Any]) -> str:
         out += [f"**{h['id']}** (expected {', '.join(h['expected_rules'])}): {h['note']}", ""]
         out += _table(["Mode", "Outcome", "Evidence grade", "What the model said"], [
             [m, h["modes"][m]["outcome"], h["modes"][m]["grade"] or "—", h["modes"][m]["said"]]
-            for m in modes
+            for m in modes if m in h["modes"]
         ])
 
     out += ["## 5. Evidence audit", "",
@@ -439,12 +469,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["worksheet", "summary"])
     parser.add_argument("--results", type=Path, required=True, help="eval/results/<stamp>.json")
+    parser.add_argument(
+        "--runs", help="worksheet: comma-separated runs to audit (format 3 default: full,retrieval_only)"
+    )
     parser.add_argument("--audits-dir", type=Path, default=AUDITS_DIR, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    only = [r.strip() for r in args.runs.split(",") if r.strip()] if args.runs else None
     audit_path = args.audits_dir / args.results.name
     try:
         if args.command == "worksheet":
-            sheet = worksheet(args.results)
+            sheet = worksheet(args.results, only)
             write_new(audit_path, json.dumps(sheet.model_dump(), indent=2) + "\n")
             print(f"Wrote {audit_path} with {len(sheet.items)} item(s) to judge.")
         else:

@@ -800,7 +800,7 @@ describe('live mode: results page', () => {
       'Total time8.3 s',
       'Model time8.2 s',
       'Tokens in / out9,000 / 400',
-      // 9,000 × $2 + 400 × $10 per million tokens (the claude-sonnet-5 family price in prices.json)
+      // 9,000 × $2 + 400 × $10 per million tokens (the claude-sonnet-5-5 price in prices.json)
       'Cost≈ $0.0220 est.',
       'Dropped by validation0',
     ]) {

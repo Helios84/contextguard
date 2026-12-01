@@ -20,10 +20,16 @@ system prompt (role, principles, rules) is the same in every mode, because
 the reference examples go into the user message, not into the rules text.
 Normal checks and the API never use rules_only or retrieval_only. The rules
 are stripped on an in-memory copy; rules.json on disk is never changed.
+
+A run plan lists the runs of one evaluation. The full mode (what the app runs)
+can be repeated to measure stability; its runs are named full, full_2, full_3.
+Diff cases only go through the full mode: the baselines compare context modes
+on snippets.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Literal, get_args
 
 from backend.config import Repository
@@ -71,4 +77,27 @@ def mode_retriever(case: Case, retriever: Retriever, mode: Mode) -> Retriever | 
     """The retriever for one case in one mode: None unless the mode retrieves."""
     if mode not in RETRIEVAL_MODES:
         return None
-    return retriever if case.source is None else LeaveOneOut(retriever, case.source)
+    return retriever if case.location is None else LeaveOneOut(retriever, case.location)
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    name: str  # "full", "full_2", "rules_only", ...
+    mode: Mode
+    repeat: int  # 1 for the first run of a mode
+
+
+def run_plan(modes: tuple[Mode, ...], repeats: int = 1) -> list[RunSpec]:
+    """One run per mode, and `repeats` runs of the full mode."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    plan = []
+    for mode in modes:
+        for n in range(1, (repeats if mode == "full" else 1) + 1):
+            plan.append(RunSpec(mode if n == 1 else f"{mode}_{n}", mode, n))
+    return plan
+
+
+def runs_case(spec: RunSpec, case: Case) -> bool:
+    """Diff cases only go through the full mode."""
+    return spec.mode == "full" or not case.is_diff

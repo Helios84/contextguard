@@ -1,0 +1,25 @@
+diff --git a/server/polar/store_credit/service.py b/server/polar/store_credit/service.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/store_credit/service.py
++++ b/server/polar/store_credit/service.py
+@@ -1,5 +1,5 @@
+-from polar.models import Customer, StoreCredit
+-from polar.postgres import AsyncReadSession
++from polar.models import Customer, Organization, StoreCredit
++from polar.postgres import AsyncReadSession, AsyncSession
+ 
+ from .repository import StoreCreditRepository
+ 
+@@ -10,5 +10,12 @@
+         credits = await repository.list_by_customer(customer)
+         return sum(credit.amount for credit in credits)
+ 
++    async def grant(
++        self, session: AsyncSession, organization: Organization, customer: Customer, amount: int
++    ) -> StoreCredit:
++        repository = StoreCreditRepository.from_session(session)
++        credit = StoreCredit(organization=organization, customer=customer, amount=amount)
++        return await repository.create(credit, flush=True)
++
+ 
+ store_credit = StoreCreditService()

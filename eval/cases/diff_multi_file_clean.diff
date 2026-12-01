@@ -1,0 +1,42 @@
+diff --git a/server/polar/gift_registry/repository.py b/server/polar/gift_registry/repository.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/gift_registry/repository.py
++++ b/server/polar/gift_registry/repository.py
+@@ -1,3 +1,4 @@
++from collections.abc import Sequence
+ from uuid import UUID
+ 
+ from polar.kit.repository import RepositoryBase
+@@ -9,3 +10,8 @@
+ 
+     async def get_by_slug(self, slug: str) -> GiftRegistry | None:
+         return await self.get_one_or_none(self.get_base_statement().where(GiftRegistry.slug == slug))
++
++    async def list_by_organization(self, organization_id: UUID) -> Sequence[GiftRegistry]:
++        return await self.get_all(
++            self.get_base_statement().where(GiftRegistry.organization_id == organization_id)
++        )
+diff --git a/server/polar/gift_registry/service.py b/server/polar/gift_registry/service.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/gift_registry/service.py
++++ b/server/polar/gift_registry/service.py
+@@ -1,4 +1,6 @@
+-from polar.models import GiftRegistry
++from collections.abc import Sequence
++
++from polar.models import GiftRegistry, Organization
+ from polar.postgres import AsyncReadSession
+ 
+ from .repository import GiftRegistryRepository
+@@ -9,5 +11,11 @@
+         repository = GiftRegistryRepository.from_session(session)
+         return await repository.get_by_slug(slug)
+ 
++    async def list_for_organization(
++        self, session: AsyncReadSession, organization: Organization
++    ) -> Sequence[GiftRegistry]:
++        repository = GiftRegistryRepository.from_session(session)
++        return await repository.list_by_organization(organization.id)
++
+ 
+ gift_registry = GiftRegistryService()

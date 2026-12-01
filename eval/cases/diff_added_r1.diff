@@ -1,0 +1,29 @@
+diff --git a/server/polar/promo_banner/service.py b/server/polar/promo_banner/service.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/server/polar/promo_banner/service.py
++++ b/server/polar/promo_banner/service.py
+@@ -1,3 +1,8 @@
++from collections.abc import Sequence
++
++from sqlalchemy import select
++
++from polar.kit.utils import utc_now
+ from polar.models import Organization, PromoBanner
+ from polar.postgres import AsyncSession
+ 
+@@ -11,5 +16,15 @@
+         repository = PromoBannerRepository.from_session(session)
+         return await repository.get_active_by_organization(organization)
+ 
++    async def list_expired(
++        self, session: AsyncSession, organization: Organization
++    ) -> Sequence[PromoBanner]:
++        statement = select(PromoBanner).where(
++            PromoBanner.organization_id == organization.id,
++            PromoBanner.ends_at < utc_now(),
++        )
++        result = await session.execute(statement)
++        return result.scalars().all()
++
+ 
+ promo_banner = PromoBannerService()

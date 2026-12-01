@@ -128,6 +128,15 @@ def limitations(
     return items
 
 
+def _lines_json(case: Case) -> Any:
+    lines = case.expected_lines
+    if lines is None:
+        return None
+    if isinstance(lines, dict):
+        return {rule: list(r) for rule, r in lines.items()}
+    return list(lines)
+
+
 def build_report(
     *,
     meta: dict[str, Any],
@@ -142,12 +151,18 @@ def build_report(
         case_rows.append(
             {
                 "id": c.id,
+                "set": c.set,
+                "input_type": c.input_type,
+                "source": c.source,
+                "category": c.category,
                 "difficulty": c.difficulty,
                 "expected_rules": c.expected_rules,
-                "expected_lines": list(c.expected_lines) if c.expected_lines else None,
+                "expected_lines": _lines_json(c),
+                "expected_path": c.expected_path,
                 "file": c.file,
-                "source": c.source.model_dump() if c.source else None,
-                "note": c.note,
+                "location": c.location.model_dump() if c.location else None,
+                "rationale": c.rationale,
+                "labelled_by": c.labelled_by,
                 "outcome": {m: outcome(c, runs[m][c.id]) for m in modes},
                 "runs": {m: runs[m][c.id].model_dump() for m in modes},
             }

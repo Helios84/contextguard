@@ -1,0 +1,554 @@
+{
+  "format_version": 1,
+  "results": "2026-11-30_2147.json",
+  "results_sha256": "860854c41d3abebab66f04d9a7f23c2b903449addb203e5227e19c7b82db20fa",
+  "note": "One item per retrieved line range cited by a kept finding. For each, read the lines in the clone at the pinned commit and set verdict to 'correct' (shows the rule followed), 'neutral' (does not show the rule) or 'violates' (breaks the rule itself), with a one-line reason. Do not paste repository code here.",
+  "items": [
+    {
+      "rule_id": "R1",
+      "path": "server/polar/payment_method/service.py",
+      "start_line": 206,
+      "end_line": 209,
+      "cited_by": [
+        "r1_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "the service gets data through SubscriptionRepository.from_session and a repository method"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/discount/repository.py",
+      "start_line": 83,
+      "end_line": 91,
+      "cited_by": [
+        "r1_subtle / retrieval_only",
+        "r1_subtle / full"
+      ],
+      "verdict": "correct",
+      "reason": "an update query built and run inside a repository"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/customer/service.py",
+      "start_line": 899,
+      "end_line": 900,
+      "cited_by": [
+        "r2_obvious / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "repository calls; no import shown"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/account/endpoints.py",
+      "start_line": 18,
+      "end_line": 18,
+      "cited_by": [
+        "r3_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "imports the account singleton as account_service"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/payment/endpoints.py",
+      "start_line": 15,
+      "end_line": 15,
+      "cited_by": [
+        "r3_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "imports the payment singleton as payment_service"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/customer_session/service.py",
+      "start_line": 53,
+      "end_line": 53,
+      "cited_by": [
+        "r3_subtle / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "a call through member_session_service; the import itself is not shown"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/order/endpoints.py",
+      "start_line": 159,
+      "end_line": 163,
+      "cited_by": [
+        "r5_obvious / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "endpoint parameter session = Depends(get_db_read_session)"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/order/endpoints.py",
+      "start_line": 162,
+      "end_line": 162,
+      "cited_by": [
+        "r5_obvious / full"
+      ],
+      "verdict": "correct",
+      "reason": "session = Depends(get_db_read_session)"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/oauth2/endpoints/oauth2.py",
+      "start_line": 15,
+      "end_line": 15,
+      "cited_by": [
+        "r5_subtle / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "imports get_db_session only; no endpoint parameter shown"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/customer_seat/repository.py",
+      "start_line": 156,
+      "end_line": 162,
+      "cited_by": [
+        "hard_r1 / retrieval_only",
+        "hard_r1 / full"
+      ],
+      "verdict": "correct",
+      "reason": "a count query inside a repository"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/payment/service.py",
+      "start_line": 1,
+      "end_line": 5,
+      "cited_by": [
+        "hard_r2 / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "module imports at the top of the file"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/personal_access_token/endpoints.py",
+      "start_line": 8,
+      "end_line": 8,
+      "cited_by": [
+        "hard_r5 / retrieval_only",
+        "r5_obvious_session_constructor / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "imports get_db_session only; no endpoint parameter shown"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/user/endpoints.py",
+      "start_line": 26,
+      "end_line": 31,
+      "cited_by": [
+        "hard_r5 / retrieval_only",
+        "r5_obvious_session_constructor / retrieval_only",
+        "r5_obvious_sessionmaker_endpoint / retrieval_only",
+        "r5_hard_module_helper / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "imports the session dependencies only; no endpoint parameter shown"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/member/service.py",
+      "start_line": 607,
+      "end_line": 608,
+      "cited_by": [
+        "r1_obvious_wishlist / retrieval_only",
+        "r1_obvious_wishlist / full",
+        "diff_added_r1 / full"
+      ],
+      "verdict": "correct",
+      "reason": "the service calls MemberRepository.from_session and a repository method"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/customer_seat/repository.py",
+      "start_line": 139,
+      "end_line": 144,
+      "cited_by": [
+        "r1_obvious_wishlist / retrieval_only",
+        "r1_obvious_wishlist / full"
+      ],
+      "verdict": "correct",
+      "reason": "a select query inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/dispute/endpoints.py",
+      "start_line": 20,
+      "end_line": 21,
+      "cited_by": [
+        "r1_obvious_endpoint_query / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "service imports; no query or repository call shown"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/customer_session/repository.py",
+      "start_line": 50,
+      "end_line": 54,
+      "cited_by": [
+        "r1_subtle_delete_expired / retrieval_only",
+        "r1_subtle_delete_expired / full"
+      ],
+      "verdict": "correct",
+      "reason": "a delete query inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/member/service.py",
+      "start_line": 36,
+      "end_line": 36,
+      "cited_by": [
+        "r1_subtle_scalar_count / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "a repository import only"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/organization/repository.py",
+      "start_line": 552,
+      "end_line": 563,
+      "cited_by": [
+        "r1_hard_core_table / retrieval_only",
+        "r1_hard_core_table / full"
+      ],
+      "verdict": "correct",
+      "reason": "an update query inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/payout/service.py",
+      "start_line": 889,
+      "end_line": 890,
+      "cited_by": [
+        "r1_hard_core_table / retrieval_only",
+        "r1_hard_core_table / full"
+      ],
+      "verdict": "correct",
+      "reason": "the service calls PayoutRepository.from_session and a repository method"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/payout/service.py",
+      "start_line": 1017,
+      "end_line": 1019,
+      "cited_by": [
+        "r2_obvious_csv_export / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "a method signature; no import shown"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/email_update/endpoints.py",
+      "start_line": 1,
+      "end_line": 16,
+      "cited_by": [
+        "r2_obvious_endpoint_import / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "module imports at the top of the file"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/invoice/service.py",
+      "start_line": 1,
+      "end_line": 4,
+      "cited_by": [
+        "r2_subtle_optional_dependency / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "module imports at the top of the file"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/customer_portal/service/order.py",
+      "start_line": 1,
+      "end_line": 23,
+      "cited_by": [
+        "r2_subtle_import_in_loop / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "module imports at the top of the file"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/agent/service.py",
+      "start_line": 20,
+      "end_line": 20,
+      "cited_by": [
+        "r2_hard_import_in_except / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "a module-level import at the top of the file"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/subscription/tasks.py",
+      "start_line": 164,
+      "end_line": 164,
+      "cited_by": [
+        "r3_obvious_task_bare_import / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "a call through subscription_service; the import itself is not shown"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/discount/endpoints.py",
+      "start_line": 107,
+      "end_line": 107,
+      "cited_by": [
+        "r3_obvious_singleton_suffix / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "a call through discount_service; the import itself is not shown"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/customer_portal/service/order.py",
+      "start_line": 13,
+      "end_line": 13,
+      "cited_by": [
+        "r3_subtle_plural_alias / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "imports the invoice singleton as invoice_service"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/user/endpoints.py",
+      "start_line": 34,
+      "end_line": 34,
+      "cited_by": [
+        "r3_subtle_one_of_two / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "imports the user singleton as user_service"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/personal_access_token/endpoints.py",
+      "start_line": 12,
+      "end_line": 12,
+      "cited_by": [
+        "r3_hard_relative_import / retrieval_only",
+        "r3_hard_relative_import / full"
+      ],
+      "verdict": "correct",
+      "reason": "imports the singleton with the _service alias"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/integrations/github/endpoints.py",
+      "start_line": 8,
+      "end_line": 8,
+      "cited_by": [
+        "r3_hard_relative_import / full"
+      ],
+      "verdict": "correct",
+      "reason": "imports the singleton with the _service alias"
+    },
+    {
+      "rule_id": "R4",
+      "path": "server/polar/refund/service.py",
+      "start_line": 466,
+      "end_line": 470,
+      "cited_by": [
+        "r4_subtle_one_of_four / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "an ORM object created with related objects (payment=payment, order=order, customer=order.customer)"
+    },
+    {
+      "rule_id": "R4",
+      "path": "server/polar/credit_note/service.py",
+      "start_line": 88,
+      "end_line": 90,
+      "cited_by": [
+        "r4_hard_id_variable / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "CreditNote created with order=order, not order_id"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/customer_portal/auth/endpoints.py",
+      "start_line": 17,
+      "end_line": 17,
+      "cited_by": [
+        "r5_obvious_sessionmaker_endpoint / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "imports get_db_session only; no endpoint parameter shown"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/license_key/endpoints.py",
+      "start_line": 215,
+      "end_line": 215,
+      "cited_by": [
+        "r5_subtle_request_state / retrieval_only",
+        "r5_subtle_request_state / full"
+      ],
+      "verdict": "correct",
+      "reason": "endpoint parameter session = Depends(get_db_session)"
+    },
+    {
+      "rule_id": "R5",
+      "path": "server/polar/product/endpoints.py",
+      "start_line": 168,
+      "end_line": 168,
+      "cited_by": [
+        "r5_subtle_injected_factory / retrieval_only",
+        "r5_subtle_injected_factory / full"
+      ],
+      "verdict": "correct",
+      "reason": "endpoint parameter session = Depends(get_db_session)"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/notification_recipient/repository.py",
+      "start_line": 62,
+      "end_line": 65,
+      "cited_by": [
+        "real_r1_notifications_get / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "a statement built and run inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/notification_recipient/repository.py",
+      "start_line": 59,
+      "end_line": 65,
+      "cited_by": [
+        "real_r1_notifications_get / full"
+      ],
+      "verdict": "correct",
+      "reason": "a repository method that builds and runs its statement"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/account/service.py",
+      "start_line": 44,
+      "end_line": 45,
+      "cited_by": [
+        "real_r1_account_get / retrieval_only",
+        "real_r1_account_get / full"
+      ],
+      "verdict": "correct",
+      "reason": "the service calls AccountRepository.from_session and a repository method"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/sso/repository.py",
+      "start_line": 31,
+      "end_line": 34,
+      "cited_by": [
+        "real_r1_account_get / retrieval_only",
+        "real_r1_account_get / full"
+      ],
+      "verdict": "correct",
+      "reason": "a statement built and run inside a repository"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/notifications/tasks/push.py",
+      "start_line": 12,
+      "end_line": 14,
+      "cited_by": [
+        "real_r3_notifications_email_task / retrieval_only",
+        "real_r3_notifications_email_task / full"
+      ],
+      "verdict": "correct",
+      "reason": "imports the notification_recipient singleton with the _service alias"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/organization_review/repository.py",
+      "start_line": 255,
+      "end_line": 269,
+      "cited_by": [
+        "real_r1_user_organization_list / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "a select query inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/user_organization/repository.py",
+      "start_line": 31,
+      "end_line": 37,
+      "cited_by": [
+        "real_r1_user_organization_list / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "a select query inside a repository"
+    },
+    {
+      "rule_id": "R1",
+      "path": "server/polar/user_organization/repository.py",
+      "start_line": 28,
+      "end_line": 37,
+      "cited_by": [
+        "real_r1_user_organization_list / full"
+      ],
+      "verdict": "correct",
+      "reason": "a repository method that builds and runs its query"
+    },
+    {
+      "rule_id": "R2",
+      "path": "server/polar/backoffice/products/endpoints.py",
+      "start_line": 170,
+      "end_line": 176,
+      "cited_by": [
+        "real_r2_backoffice_json_import / retrieval_only"
+      ],
+      "verdict": "neutral",
+      "reason": "an endpoint signature and a repository call; no import shown"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/user/service.py",
+      "start_line": 13,
+      "end_line": 13,
+      "cited_by": [
+        "real_r3_payout_account_stripe / retrieval_only",
+        "real_r3_payout_account_stripe / full"
+      ],
+      "verdict": "correct",
+      "reason": "imports the stripe singleton as stripe_service"
+    },
+    {
+      "rule_id": "R3",
+      "path": "server/polar/payout/service.py",
+      "start_line": 19,
+      "end_line": 19,
+      "cited_by": [
+        "real_r3_payout_account_stripe / retrieval_only"
+      ],
+      "verdict": "correct",
+      "reason": "imports the stripe singleton as stripe_service"
+    }
+  ],
+  "what_this_means": [
+    "The audit covers the first full run and retrieval_only: 47 distinct retrieved ranges cited by kept findings, graded by the AI assistant that ran the evaluation, reading each range in the clone at the pinned commit (a first pass for a person to check).",
+    "No cited retrieved range breaks its rule: 35 show the rule followed and 12 are neutral (an import of a dependency, a signature, or a call through an alias without the import itself).",
+    "In the full mode all 48 proven violations have good evidence; the curated reference examples carry most of it, and the 15 findings that also cite retrieved code cite correct examples only.",
+    "In retrieval_only 24 of 37 proven violations have good evidence and 13 rest on neutral code only, so retrieval alone proves a violation more often than it shows a convincing example."
+  ],
+  "runs": [
+    "retrieval_only",
+    "full"
+  ]
+}

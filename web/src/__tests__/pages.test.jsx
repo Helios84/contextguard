@@ -107,4 +107,18 @@ describe('Evaluation', () => {
       expect(text).not.toContain(gone);
     }
   });
+
+  it('shows the full mode over its repeated runs: rates, stability and precision / recall / F1 per rule', () => {
+    const full = EVALUATION.full_mode;
+    expect(full.runs).toBeGreaterThan(1);
+    renderApp('/evaluation');
+    const section = screen.getByRole('region', { name: 'Full mode over repeated runs' });
+    expect(section.textContent).toContain(`${full.runs} runs of every case`);
+    expect(section.textContent).toContain(`${full.stability.same_verdict} / ${full.stability.cases}`);
+    const rows = within(section).getAllByTestId('eval-rule');
+    expect(rows).toHaveLength(EVALUATION.rule_ids.length + 1);
+    expect(rows[rows.length - 1].textContent).toContain('All rules');
+    const f1 = full.finding_scores.overall.f1.mean;
+    expect(rows[rows.length - 1].textContent).toContain(`${Math.round(f1 * 100)}%`);
+  });
 });

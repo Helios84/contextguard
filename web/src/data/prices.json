@@ -2,6 +2,12 @@
   "note": "Copied from eval/prices.json by python -m eval.export_web. List prices in USD per million tokens; the interface uses them only for a cost estimate marked est.",
   "as_of": "2026-06-24",
   "models": {
+    "claude-sonnet-5-5": {
+      "input_per_mtok": 2.0,
+      "output_per_mtok": 10.0,
+      "as_of": "2026-11-03",
+      "source": "Claude API model table (Anthropic first-party API rates)"
+    },
     "claude-opus-5-5": {
       "input_per_mtok": 4.0,
       "output_per_mtok": 20.0

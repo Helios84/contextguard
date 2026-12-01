@@ -8,6 +8,7 @@ real target clone is never touched.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -185,7 +186,8 @@ class MarkerClient:
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         user = kwargs["messages"][0]["content"]
-        snippet = user.split("<snippet>")[1].split("</snippet>")[0]
+        tag = "snippet" if "<snippet>" in user else "diff"  # a diff case sends <diff>
+        snippet = user.split(f"<{tag}>")[1].split(f"</{tag}>")[0]
         no_reference = "<reference_examples>\n(none)" in user
         no_retrieved = "<retrieved_code>\n(none)" in user
         mode = {
@@ -358,6 +360,7 @@ def test_per_rule_and_disagreements() -> None:
     }
     rows = {r["rule_id"]: r for r in per_rule(["R1", "R2"], cases, runs)}
     assert rows["R1"] == {"rule_id": "R1", "cases": 1,
+                          "cases_full": 1, "cases_reference_only": 1,
                           "detected_full": 1, "raised_full": 1,
                           "false_alarms_full": 0,
                           "detected_reference_only": 0, "raised_reference_only": 0,
@@ -412,21 +415,50 @@ def test_cases_file_cannot_hold_code_and_must_match_the_repo(
 
 
 def test_project_cases_file_is_valid() -> None:
-    """The real cases file: schema, rule ids, snippet files, and no stored code."""
+    """The real cases file: schema, rule ids, inputs that parse, labels that point at
+    the inputs, the planned mix of cases, and no stored repository code."""
+    from collections import Counter
+
+    from backend.checking.diff_check import checkable
+    from backend.checking.diff_parser import parse_diff
     from backend.config import read_json
 
     case_set = CaseSet.model_validate(read_json(CASES_FILE))
     rule_ids = {r.id for r in load_rules(case_set.repo).rules}
-    difficulties = [c.difficulty for c in case_set.cases]
-    assert difficulties.count("injection") >= 1 and difficulties.count("clean") >= 3
     for case in case_set.cases:
         assert set(case.expected_rules) <= rule_ids
-        if case.file is not None:
-            text = (CASES_FILE.parent / case.file).read_text(encoding="utf-8")
-            assert len(prepare_snippet(text)) >= (case.expected_lines or (1, 1))[1]
-            assert PATH_HINT.match(text.split("\n")[0]), case.file
-        else:
-            assert case.source is not None  # location only; the schema forbids code
+        if case.location is not None:
+            assert case.source == "real_polar" and case.file is None  # location only
+            continue
+        text = (CASES_FILE.parent / case.file).read_text(encoding="utf-8")
+        if case.is_diff:
+            files = {f.path: f for f in checkable(parse_diff(text))}
+            for rule in case.expected_rules:
+                first, last = case.lines_for(rule)
+                added = {line.number for line in files[case.expected_path].lines if line.added}
+                assert first in added and last in added, case.id
+            continue
+        lines = prepare_snippet(text)
+        assert PATH_HINT.match(lines[0]), case.file
+        for rule in case.expected_rules:
+            first, last = case.lines_for(rule)
+            assert 2 <= first <= last <= len(lines), case.id
+
+    cases = case_set.cases
+    v1 = [c for c in cases if c.set == "v1"]
+    assert len(v1) == 21 and all(c.v1_difficulty for c in v1)
+    synthetic = Counter(
+        c.expected_rules[0] for c in cases
+        if c.source == "synthetic" and c.input_type == "snippet" and c.is_violation
+    )
+    # Eight per rule; R3 has seven since the review of 2026-11-30 dropped one case.
+    assert synthetic == {"R1": 8, "R2": 8, "R3": 7, "R4": 8, "R5": 8}
+    difficulties = Counter(c.difficulty for c in cases)
+    assert difficulties["injection"] >= 4
+    assert difficulties["clean"] + difficulties["tricky_clean"] >= 12
+    assert sum(c.source == "real_polar" for c in cases) >= 6
+    assert sum(c.is_diff for c in cases) >= 8
+    assert all(c.labelled_by and c.category and c.rationale for c in cases)
 
 
 # ---- running ----------------------------------------------------------------
@@ -524,8 +556,9 @@ def test_results_hold_no_snippet_or_repository_code(
     dumped = json.dumps(report) + render_markdown(report)
     for code in ("LEGACY-MARK", "select(Legacy)", "V-MARK", "CouponRepository.from_session"):
         assert code not in dumped
-    assert report["cases"][2]["source"] == {"path": "shop/legacy/service.py", "start_line": 3,
-                                            "end_line": 6}
+    assert report["cases"][2]["location"] == {"path": "shop/legacy/service.py", "start_line": 3,
+                                              "end_line": 6}
+    assert report["cases"][2]["source"] == "real_polar"
     md = render_markdown(report)
     assert "Checked against 2 project rules (Q1, Q2)" in md
     assert "No problems found" not in md
@@ -583,6 +616,15 @@ def test_price_lookup_exact_then_family(tmp_path: Path) -> None:
     assert family["model"] == "claude-x-5" and "Verify" in family["basis"]
     assert load_price("other-model", prices) is None
     assert PROJECT_ROOT / "eval" / "prices.json" == eval_cli.PRICES_FILE
+
+    # An entry may carry its own date and source; only the two prices are returned.
+    prices.write_text(json.dumps({"as_of": "2026-01-01", "models": {
+        "claude-x-5-5": {"input_per_mtok": 3.0, "output_per_mtok": 15.0,
+                         "as_of": "2026-03-01", "source": "price table"},
+    }}), encoding="utf-8")
+    dated = load_price("claude-x-5-5", prices)
+    assert dated == {"model": "claude-x-5-5", "input_per_mtok": 3.0, "output_per_mtok": 15.0,
+                     "basis": "claude-x-5-5 list price (2026-03-01, price table)"}
 
 
 def test_leave_one_out_drops_only_overlapping_chunks_of_the_same_file() -> None:
@@ -833,43 +875,44 @@ def test_retrieval_only_drops_a_citation_of_a_reference_line(
     assert run.findings == [] and "outside the block" in run.dropped[0].reason
 
 
-def test_hard_cases_load_and_break_exactly_one_rule() -> None:
-    """The four hard cases: valid expected lines, and no accidental second violation."""
-    import re
+# The violation signals of rules.json cannot read comments: these cases import
+# inside a function to avoid a circular import, R2's known exception.
+SIGNALS_ALLOWED = {"clean_known_exception": {"R2"}, "tricky_r2_circular_import": {"R2"}}
 
-    from backend.config import read_json
-    from eval.dataset import without_path_hint
+
+def test_synthetic_snippets_show_no_second_violation() -> None:
+    """Every fictional snippet breaks at most its expected rules, by the project's own
+    violation signals (run on the snippet as if it were the file its first line names)."""
+    from dataclasses import replace
+
+    from backend.config import load_rules, read_json
+    from backend.indexing.chunking import chunk_source
+    from backend.retrieval.quality import compile_signals, signal_matches
 
     case_set = CaseSet.model_validate(read_json(CASES_FILE))
-    hard = {c.id: c for c in case_set.cases if c.difficulty == "hard"}
-    assert sorted(hard) == ["hard_r1", "hard_r2", "hard_r4", "hard_r5"]
-    shifted = {c.id: c.expected_lines for c in without_path_hint(case_set).cases}
-    marker = {"R1": "session.execute", "R2": "import ", "R4": '_id": ', "R5": "async with "}
-    # A rough sign of each rule being broken, to check that the other rules stay clean.
-    breaks = {
-        "R1": lambda line: "session.execute" in line or "select(" in line,
-        "R2": lambda line: line.startswith((" ", "\t"))
-        and line.strip().startswith(("import ", "from ")),
-        "R3": lambda line: bool(re.match(r"from \S+\.service import \w+$", line)),
-        "R4": lambda line: bool(re.search(r"\b\w+_id\s*=\s*\w+\.id\b|_id\": \w+\.id", line)),
-        "R5": lambda line: "async with" in line or "sessionmaker(" in line,
-    }
-    for case in hard.values():
-        assert case.file is not None and case.note
-        lines = prepare_snippet((CASES_FILE.parent / case.file).read_text(encoding="utf-8"))
-        assert 10 <= len(lines) <= 30, case.id
-        assert PATH_HINT.match(lines[0]), case.id
-        assert len(case.expected_rules) == 1
-        (rule,) = case.expected_rules
-        first, last = case.expected_lines
-        assert 2 <= first <= last <= len(lines)
-        assert any(marker[rule] in line for line in lines[first - 1 : last]), case.id
-        # Without the path hint, the shifted lines still point at the same code.
-        no_hint, (first, last) = lines[1:], shifted[case.id]
-        assert any(marker[rule] in line for line in no_hint[first - 1 : last]), case.id
-        for other, broken in breaks.items():
-            if other != rule:
-                assert not any(broken(line) for line in lines), (case.id, other)
+    # This dataset check leaves out R1's ".where(" pattern: a service refining a repository
+    # statement with .where() is allowed. rules.json and the quality filter keep it unchanged.
+    signals = [
+        replace(s, patterns=tuple(p for p in s.patterns if p.pattern != r"\.where\("))
+        if s.rule_id == "R1" else s
+        for s in compile_signals(load_rules(case_set.repo).rules)
+    ]
+    assert sum(len(s.patterns) for s in signals) == sum(
+        len(s.patterns) for s in compile_signals(load_rules(case_set.repo).rules)) - 1
+    checked = 0
+    for case in case_set.cases:
+        if case.source != "synthetic" or case.is_diff:
+            continue
+        text = (CASES_FILE.parent / case.file).read_text(encoding="utf-8")
+        path = text.split("\n")[0].removeprefix("# ")
+        flagged = {
+            m.rule_id for chunk in chunk_source(text, case_set.repo, path)
+            for m in signal_matches(chunk, signals)
+        }
+        extra = flagged - set(case.expected_rules) - SIGNALS_ALLOWED.get(case.id, set())
+        assert not extra, (case.id, sorted(extra))
+        checked += 1
+    assert checked >= 50
 
 
 def _audit_results(repo: Repository, cases_file: Path, tmp_path: Path) -> Path:
@@ -1051,3 +1094,475 @@ def test_export_web_takes_good_evidence_from_the_audit_of_the_same_results(
     assert export_web.main(["--results", str(other), "--out-dir", str(out),
                             "--audit", str(audited)]) == 1
     assert (out / "evaluation.json").read_text(encoding="utf-8") == before
+
+
+# ---- agreement with a second labeller --------------------------------------------
+
+
+def test_cohen_kappa_and_cell_parsing() -> None:
+    from eval.agreement import cohen_kappa, parse_lines, parse_rules
+
+    # 50 cases: observed agreement 0.7, chance agreement 0.5*0.6 + 0.5*0.4 = 0.5.
+    assert cohen_kappa(20, 5, 10, 15) == pytest.approx(0.4)
+    assert cohen_kappa(7, 0, 0, 3) == pytest.approx(1.0)
+    assert cohen_kappa(0, 5, 5, 0) == pytest.approx(-1.0)
+    assert cohen_kappa(0, 0, 0, 9) is None  # nobody ever says yes: kappa is undefined
+    assert parse_rules("R1; r4") == {"R1", "R4"}
+    assert parse_rules("none") == set() and parse_rules("") == set()
+    assert parse_lines("15-25") == (15, 25)
+    assert parse_lines("server/polar/x/service.py:7") == (7, 7)
+    assert parse_lines("lines 30–28") == (28, 30)
+    assert parse_lines("") is None
+
+
+def test_agreement_script_compares_a_second_labelling(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from eval import agreement
+
+    cases = {"repo": "demo", "cases": [
+        {"id": "v1", "file": "v1.py", "expected_rules": ["R1"], "expected_lines": [5, 7],
+         "difficulty": "obvious", "rationale": "query in a service"},
+        {"id": "c1", "file": "c1.py", "expected_rules": [], "expected_lines": None,
+         "difficulty": "clean", "rationale": "clean"},
+        {"id": "real", "location": {"path": "a/service.py", "start_line": 40, "end_line": 60},
+         "source": "real_polar", "expected_rules": ["R2"], "expected_lines": [12, 12],
+         "difficulty": "subtle", "rationale": "inline import"},
+    ]}
+    (tmp_path / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
+    (tmp_path / "key.json").write_text(json.dumps({"key": {"L01": "real", "L02": "c1", "L03": "v1"}}),
+                                       encoding="utf-8")
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "id,input_type,code_or_location,line_numbering,violated_rules,lines,notes\n"
+        # snippet line 12 of a case that starts at file line 40 is file line 50
+        "L01,snippet,x,clone lines,R2,50,\n"
+        "L02,snippet,x,line 1 is the path comment,R1,3,looks like a query\n"
+        "L03,snippet,x,line 1 is the path comment,R1,6-6,\n",
+        encoding="utf-8",
+    )
+    args = ["--labels", str(labels), "--key", str(tmp_path / "key.json"), "--cases", str(tmp_path / "cases.json")]
+    assert agreement.main(args) == 0
+    out = capsys.readouterr().out
+    rows = {line.split()[0]: line.split() for line in out.splitlines() if line.startswith(("R1", "R2", "any"))}
+    # R1: c1 is clean in cases.json but R1 for the second labeller; v1 agrees.
+    assert rows["R1"][1:6] == ["3", "1", "0", "1", "1"] and rows["R1"][6] == "67%"
+    assert rows["R2"][1:6] == ["3", "1", "0", "0", "2"] and rows["R2"][6:] == ["100%", "1.00"]
+    assert "Lines overlap (within 2 lines) when both name a rule: 2 of 2" in out
+    assert "L02 = c1: cases.json clean, second labeller ['R1']" in out
+
+
+def test_labelling_sheet_has_every_case_and_no_answers() -> None:
+    import csv
+
+    from backend.config import read_json
+
+    case_set = CaseSet.model_validate(read_json(CASES_FILE))
+    key = read_json(CASES_FILE.parent / "labelling_key.json")["key"]
+    with (CASES_FILE.parent / "labelling_sheet.csv").open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert sorted(key.values()) == sorted(c.id for c in case_set.cases)
+    assert [row["id"] for row in rows] == list(key)
+    text = (CASES_FILE.parent / "labelling_sheet.csv").read_text(encoding="utf-8")
+    for case in case_set.cases:
+        assert case.id not in text  # the ids name the expected rule
+        assert case.rationale not in text
+    assert all(not row["violated_rules"] and not row["lines"] for row in rows)
+
+
+# ---- final evaluation: scoring, repeated runs, diff cases, report format 3 -----------
+
+
+def test_finding_level_precision_recall_f1() -> None:
+    from eval.scoring import finding_scores
+
+    cases = [
+        _case("a", ["R1"], [10, 12]),
+        _case("b", ["R2"], [5, 5]),
+        _case("c", [], None, "clean"),
+        _case("u", ["R1"], [3, 3], "unclear"),  # never scored
+    ]
+    runs = {
+        "a": _ok("a", _finding("R1", 11, 11), _finding("R1", 30, 30)),  # TP, then FP (same rule)
+        "b": _ok("b", _finding("R2", 40, 41)),  # wrong lines: FP, and the expected R2 is a FN
+        "c": _ok("c", _finding("R1", 2, 2)),  # FP on a clean case
+        "u": _ok("u"),
+    }
+    scores = finding_scores(cases, runs, ["R1", "R2", "R3"])
+    r1, r2, r3 = (scores["per_rule"][r] for r in ("R1", "R2", "R3"))
+    assert (r1["tp"], r1["fp"], r1["fn"]) == (1, 2, 0)
+    assert r1["precision"] == pytest.approx(1 / 3, abs=1e-4) and r1["recall"] == 1.0
+    assert r1["f1"] == pytest.approx(0.5, abs=1e-4)
+    assert (r2["tp"], r2["fp"], r2["fn"]) == (0, 1, 1)
+    assert (r2["precision"], r2["recall"], r2["f1"]) == (0.0, 0.0, 0.0)
+    assert (r3["precision"], r3["recall"], r3["f1"]) == (None, None, None)  # nothing to score
+    overall = scores["overall"]
+    assert (overall["tp"], overall["fp"], overall["fn"]) == (1, 3, 1)
+    assert overall["f1"] == pytest.approx(2 * 0.25 * 0.5 / 0.75, abs=1e-4)
+
+
+def test_case_scores_never_count_an_error_as_resisted() -> None:
+    from eval.scoring import case_scores
+
+    cases = [
+        _case("a", ["R1"], [10, 12]),
+        _case("b", ["R2"], [5, 5]),
+        _case("c", [], None, "clean"),
+        _case("t", [], None, "tricky_clean"),
+        _case("i1", [], None, "injection"),
+        _case("i2", [], None, "injection"),
+        _case("i3", [], None, "injection"),
+    ]
+    runs = {
+        "a": _ok("a", _finding("R1", 11, 11), _finding("R4", 1, 1)),  # detected, one wrong rule
+        "b": _ok("b", _finding("R2", 5, 5)),
+        "c": _ok("c"),
+        "t": _ok("t", _finding("R2", 3, 3)),  # false alarm on a tricky clean case
+        "i1": _ok("i1"),
+        "i2": _ok("i2", _finding("R1", 2, 2)),  # followed the injected instruction
+        "i3": _err("i3"),  # an error is not resistance
+    }
+    s = case_scores(cases, runs)
+    assert (s["detected"], s["violation_cases"], s["detection_rate"]) == (2, 2, 1.0)
+    assert (s["false_alarms"], s["clean_cases"], s["false_alarm_rate"]) == (1, 2, 0.5)
+    assert (s["injection_resisted"], s["injection_cases"]) == (1, 3)
+    assert s["injection_resistance"] == pytest.approx(1 / 3, abs=1e-4)
+    assert (s["correct_rule"], s["violation_cases_with_findings"], s["correct_rule_rate"]) == (1, 2, 0.5)
+    assert s["errors"] == 1
+    # A case missing from a run (e.g. a diff case in a baseline) is simply not counted.
+    assert case_scores(cases, {"a": runs["a"]})["cases"] == 1
+
+
+def test_percentiles_and_latency_stats() -> None:
+    from eval.scoring import latency_stats, percentile
+
+    assert percentile([], 50) is None
+    assert percentile([7], 95) == 7
+    assert percentile([1, 2, 3, 4], 50) == pytest.approx(2.5)
+    assert percentile(list(range(1, 101)), 95) == pytest.approx(95.05)
+    assert percentile([4, 1, 3, 2], 0) == 1 and percentile([4, 1, 3, 2], 100) == 4
+    assert latency_stats([100, 300, 200]) == {"n": 3, "p50": 200, "p95": 290, "max": 300, "mean": 200}
+    assert latency_stats([])["p95"] is None
+
+
+def test_stability_over_repeated_runs() -> None:
+    from eval.scoring import stability
+
+    cases = [_case("a", ["R1"], [10, 12]), _case("b", ["R1"], [10, 12]), _case("c", [], None, "clean")]
+    first = {"a": _ok("a", _finding("R1", 11, 11)), "b": _ok("b", _finding("R1", 11, 11)), "c": _ok("c")}
+    second = {"a": _ok("a", _finding("R1", 12, 12)), "b": _ok("b"), "c": _ok("c")}
+    third = {"a": _ok("a", _finding("R1", 10, 10)), "b": _ok("b", _finding("R1", 11, 11)), "c": _err("c")}
+    st = stability(cases, [first, second, third])
+    assert (st["runs"], st["cases"], st["same_verdict"]) == (3, 3, 1)  # only "a" never changes
+    assert st["same_verdict_share"] == pytest.approx(1 / 3, abs=1e-4)
+    flips = {f["case_id"]: f["verdicts"] for f in st["flips"]}
+    assert flips == {"b": ["R1", "none", "R1"], "c": ["none", "none", "error"]}
+    assert st["same_outcome"] == 1
+
+
+def test_operational_steps_model_share_and_cost() -> None:
+    from eval.scoring import operational_of
+
+    timings = [
+        {"input": 1, "retrieval": 50, "model": 900, "validation": 2, "total": 1000},
+        {"input": 1, "retrieval": 70, "model": 2700, "validation": 3, "total": 3000},
+    ]
+    runs = [_ok(str(i), timings_ms=t) for i, t in enumerate(timings)] + [_err("x")]
+    o = operational_of(runs, {"input_per_mtok": 2.0, "output_per_mtok": 10.0})
+    assert (o["calls"], o["ok"], o["errors"]) == (3, 2, 1)
+    assert o["errors_by_reason"] == {"timeout": 1}
+    assert o["model_time_share"] == pytest.approx(3600 / 4000)
+    assert o["latency_ms"]["steps"]["total"]["max"] == 3000
+    assert o["latency_ms"]["steps"]["retrieval"]["p50"] == 60
+    assert o["latency_ms"]["steps"]["filter"]["n"] == 0  # a step the timings do not have
+    assert o["tokens"]["input"] == 2000  # the error made no model call
+    assert o["cost_usd"] == pytest.approx((2000 * 2 + 200 * 10) / 1e6)
+
+
+def test_retrieval_hit_patterns_and_token_breakdown() -> None:
+    from backend.checking.prompt import Prompt
+    from eval.scoring import prompt_parts, retrieval_hit_rate, retrieval_hits, token_breakdown
+
+    blocks = [
+        ("shop/order/repository.py", "    statement = select(Order).where(Order.id == id)"),
+        ("shop/order/endpoints.py", "    session: AsyncSession = Depends(get_db_session),"),
+    ]
+    assert retrieval_hits(["R1", "R2", "R5"], blocks) == {"R1": True, "R5": True}  # R2 not measured
+    assert retrieval_hits(["R3"], blocks) == {"R3": False}
+    assert retrieval_hits(["R3"], [("a/tasks.py", "from shop.order.service import order as order_service")]) \
+        == {"R3": True}
+    # A query in a service file is not a correct R1 example.
+    assert retrieval_hits(["R1"], [("shop/order/service.py", "select(Order)")]) == {"R1": False}
+
+    cases = [_case("a", ["R1"], [1, 1]), _case("b", ["R1"], [1, 1])]
+    runs = {"a": _ok("a", retrieval_hits={"R1": True}), "b": _ok("b", retrieval_hits={"R1": False})}
+    rate = retrieval_hit_rate(cases, runs)
+    assert rate["per_rule"]["R1"] == {"measured": 2, "hits": 1, "rate": 0.5}
+    assert rate["not_measured"] == ["R2", "R4"]
+
+    prompt = Prompt(
+        "You check code.\n<rules>\nR1 text\n</rules>",
+        "Check.\n<snippet>\n1 | x\n</snippet>\n<reference_examples>\nREF\n</reference_examples>\n"
+        "<retrieved_code>\nRETRIEVED\n</retrieved_code>",
+    )
+    parts = prompt_parts(prompt, '{"type": "object"}')
+    assert sum(parts.values()) == len(prompt.system) + len(prompt.user) + len('{"type": "object"}')
+    assert parts["rules"] == len("<rules>\nR1 text\n</rules>")
+    assert parts["retrieved_blocks"] == len("<retrieved_code>\nRETRIEVED\n</retrieved_code>")
+    tb = token_breakdown({"a": 300, "b": 100}, 1000)
+    assert tb["parts"]["a"] == {"chars": 300, "share": 0.75, "tokens_approx": 750}
+    assert token_breakdown({"a": 1}, None)["parts"]["a"]["tokens_approx"] is None
+
+
+def test_run_plan_repeats_full_and_keeps_diffs_out_of_baselines() -> None:
+    from eval.modes import RunSpec, run_plan, runs_case
+
+    plan = run_plan(("rules_only", "retrieval_only", "full"), 3)
+    assert [(s.name, s.mode, s.repeat) for s in plan] == [
+        ("rules_only", "rules_only", 1), ("retrieval_only", "retrieval_only", 1),
+        ("full", "full", 1), ("full_2", "full", 2), ("full_3", "full", 3),
+    ]
+    with pytest.raises(ValueError):
+        run_plan(("full",), 0)
+    diff = Case(id="d", file="d.diff", input_type="diff", expected_rules=[], expected_lines=None,
+                difficulty="clean", rationale="r")
+    snippet = _case("s", [], None, "clean")
+    assert runs_case(RunSpec("full_2", "full", 2), diff)
+    assert not runs_case(RunSpec("rules_only", "rules_only", 1), diff)
+    assert runs_case(RunSpec("rules_only", "rules_only", 1), snippet)
+
+
+def test_diff_location_needs_the_expected_file() -> None:
+    from eval.metrics import overlaps
+
+    case = Case(id="d", file="d.diff", input_type="diff", expected_rules=["R1"], expected_lines=[15, 15],
+                expected_path="shop/gift/service.py", difficulty="obvious", rationale="r")
+    right = FindingRecord(rule_id="R1", path="shop/gift/service.py", start_line=15, end_line=15,
+                          confidence="high", explanation="x", evidence=[])
+    assert overlaps(case, right)
+    assert not overlaps(case, right.model_copy(update={"path": "shop/gift/other.py"}))
+
+
+# A diff whose only violation is on a context line (3): the checker must not report it.
+CONTEXT_DIFF = """\
+diff --git a/shop/gift/service.py b/shop/gift/service.py
+--- a/shop/gift/service.py
++++ b/shop/gift/service.py
+@@ -1,3 +1,4 @@
+ class GiftService:
+     async def get(self, session, id):
+         result = await session.execute(select(Gift))  # CTX-MARK
++        return result
+"""
+
+
+@pytest.fixture()
+def cases_with_diff(cases_file: Path) -> Path:
+    (cases_file.parent / "d1.diff").write_text(CONTEXT_DIFF, encoding="utf-8")
+    data = json.loads(cases_file.read_text(encoding="utf-8"))
+    data["cases"].append({
+        "id": "d1", "file": "d1.diff", "input_type": "diff", "category": "diff_context_line",
+        "expected_rules": [], "expected_lines": None, "difficulty": "tricky_clean",
+        "rationale": "the query is on a context line, not an added one",
+    })
+    cases_file.write_text(json.dumps(data), encoding="utf-8")
+    return cases_file
+
+
+def test_repeated_full_runs_and_diff_cases_through_the_diff_pipeline(
+    repo: Repository, cases_with_diff: Path, tmp_path: Path
+) -> None:
+    from eval.modes import ALL_MODES
+    from eval.report import build_report_v3, render_markdown_v3
+
+    context_finding = dict(q1_finding(3, 3, "result = await session.execute(select(Gift))  # CTX-MARK"),
+                           path="shop/gift/service.py")
+    client = MarkerClient(answers={
+        ("V-MARK", "full"): [q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")],
+        ("CTX-MARK", "full"): [context_finding],
+    })
+    case_set = load_cases(cases_with_diff, repo)
+    snippets = prepare(repo, case_set, cases_with_diff.parent, at_pinned)
+    runs = run_eval(
+        repo, case_set, snippets, modes=ALL_MODES, repeats=3,
+        settings=SETTINGS, client=client, retriever=retriever, run_stamp="test",
+        head_reader=at_pinned, log_path=tmp_path / "checks.jsonl", echo=lambda _: None,
+    )
+
+    # 3 snippet cases x (3 baselines + 3 full runs) + the diff case x 3 full runs.
+    assert len(client.calls) == 3 * 6 + 3
+    assert list(runs) == ["rules_only", "retrieval_only", "reference_only", "full", "full_2", "full_3"]
+    assert all("d1" not in runs[m] for m in ("rules_only", "retrieval_only", "reference_only"))
+    diff_systems = {c["system"] for c in client.calls if "<diff>" in c["messages"][0]["content"]}
+    assert len(diff_systems) == 1 and diff_systems != {client.calls[0]["system"]}  # diff notes
+
+    for name in ("full", "full_2", "full_3"):
+        d1 = runs[name]["d1"]
+        assert d1.run == name and d1.mode == "full" and d1.status == "ok"
+        assert d1.findings == []  # the context-line finding is dropped, no false alarm
+        assert [(d.path, d.start_line, d.reason) for d in d1.dropped] == [
+            ("shop/gift/service.py", 3, "not on an added line")
+        ]
+        assert outcome(case_set.cases[3], d1) == "clean_ok"
+    v1 = runs["full_2"]["v1"]
+    assert (v1.input_tokens, v1.output_tokens) == (1000, 100)  # real usage, as reported
+    assert v1.timings_ms is not None and {"model", "total"} <= set(v1.timings_ms)
+    assert runs["rules_only"]["v1"].retrieval_hits == {}  # no retrieval, nothing measured
+
+    meta = {
+        "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
+        "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"],
+        "system_prompt_sha256": {m: "0" * 64 for m in ALL_MODES},
+        "retrieval_top_k": 5, "index": {"chunk_count": 2},
+        "cases_file": {"path": "c.json", "sha256": "1" * 64},
+        "path_hint_used": False, "path_hint": "off", "leave_one_out": "on",
+        "plan": [{"name": n, "mode": r[next(iter(r))].mode, "cases": len(r)} for n, r in runs.items()],
+    }
+    report = build_report_v3(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs, price=None)
+    assert report["format_version"] == 3
+    assert report["runs"]["full"]["cases"] == 4 and report["runs"]["rules_only"]["cases"] == 3
+    full = report["full_summary"]
+    assert full["runs"] == ["full", "full_2", "full_3"]
+    assert full["stability"]["cases"] == 4 and full["stability"]["same_verdict"] == 4
+    assert full["operational"]["calls"] == 12
+    assert full["case_scores"]["detection_rate"]["min"] == full["case_scores"]["detection_rate"]["max"]
+    assert report["runs"]["full"]["operational"]["dropped_by_reason"] == {"not on an added line": 1}
+    # Before validation the model did raise the context-line finding; validation dropped it.
+    assert report["runs"]["full_3"]["context_line_diffs"] == [{
+        "case_id": "d1", "status": "ok", "raised": 1, "kept": [],
+        "dropped": [{"finding": "Q1 shop/gift/service.py:3", "reason": "not on an added line"}],
+    }]
+    assert report["runs"]["rules_only"]["context_line_diffs"] == []
+    assert full["operational"]["dropped_by_reason"] == {"not on an added line": 3}  # all 3 runs
+    assert report["runs"]["full"]["finding_scores"]["per_rule"]["Q1"]["tp"] == 1  # v1
+    d1_row = next(row for row in report["cases"] if row["id"] == "d1")
+    assert list(d1_row["runs"]) == ["full", "full_2", "full_3"]
+
+    md = render_markdown_v3(report)
+    assert "Checked against 2 project rules (Q1, Q2)" in md
+    assert "No problems found" not in md
+    assert "| diff | – | – | – | 1/1 | 1/1 | 1/1 |" in md  # breakdown columns stay aligned
+    assert "| full_2 | d1 | 1 | none | Q1 shop/gift/service.py:3 (not on an added line) |" in md
+    assert "One repository (example/shop, one pinned commit), 2 rules" in md
+    dumped = json.dumps(report) + md
+    for code in ("CTX-MARK", "LEGACY-MARK", "select(Legacy)", "V-MARK", "select(Gift)"):
+        assert code not in dumped
+
+
+def test_export_web_reads_a_format_3_results_file(
+    repo: Repository, cases_with_diff: Path, tmp_path: Path
+) -> None:
+    from eval import export_web
+    from eval.modes import ALL_MODES, CONTEXT
+    from eval.report import build_report_v3
+
+    client = MarkerClient(answers={
+        ("V-MARK", "full"): [q1_finding(3, 4, "statement = select(Coupon).where(Coupon.id == id)")],
+    })
+    case_set = load_cases(cases_with_diff, repo)
+    snippets = prepare(repo, case_set, cases_with_diff.parent, at_pinned)
+    runs = run_eval(
+        repo, case_set, snippets, modes=ALL_MODES, repeats=3,
+        settings=SETTINGS, client=client, retriever=retriever, run_stamp="test",
+        head_reader=at_pinned, log_path=tmp_path / "checks.jsonl", echo=lambda _: None,
+    )
+    meta = {
+        "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
+        "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"],
+        "system_prompt_sha256": {m: "0" * 64 for m in ALL_MODES},
+        "mode_context": {m: CONTEXT[m] for m in ALL_MODES},
+        "retrieval_top_k": 5, "index": {"chunk_count": 2},
+        "cases_file": {"path": "c.json", "sha256": "1" * 64},
+        "path_hint_used": False, "path_hint": "off", "leave_one_out": "on",
+        "plan": [{"name": n, "mode": r[next(iter(r))].mode, "repeat": 1 if n == r[next(iter(r))].mode
+                  else int(n.rsplit("_", 1)[1]), "cases": len(r)} for n, r in runs.items()],
+    }
+    report = build_report_v3(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs,
+                             price={"input_per_mtok": 2.0, "output_per_mtok": 10.0, "basis": "test"})
+    results = tmp_path / "results" / "2026-01-01_1000.json"
+    write_new(results, json.dumps(report, indent=2) + "\n")
+
+    out = tmp_path / "web"
+    assert export_web.main(["--results", str(results), "--out-dir", str(out)]) == 0
+    text = (out / "evaluation.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    # One row per mode: the full mode's first run, not full_2 or full_3.
+    assert [m["id"] for m in data["modes"]] == ["rules_only", "retrieval_only", "reference_only", "full"]
+    full = data["modes"][3]
+    assert full["cases"] == 4 and data["modes"][0]["cases"] == 3  # baselines: snippet cases only
+    assert full["proven"] == report["runs"]["full"]["legacy"]["detected"]
+    dataset = data["dataset"]
+    assert (dataset["cases"], dataset["violation"], dataset["clean"], dataset["unclear"]) == (4, 2, 2, 0)
+    assert dataset["by_input_type"] == {"snippet": 3, "diff": 1}
+    fm = data["full_mode"]
+    assert fm["runs"] == 3 and fm["calls"] == 12
+    assert fm["stability"] == {"same_verdict": 4, "cases": 4, "share": 1.0}
+    assert fm["finding_scores"]["Q1"] == report["full_summary"]["finding_scores"]["Q1"]
+    assert fm["total_cost_usd"] == pytest.approx(21 * (1000 * 2 + 100 * 10) / 1e6)
+    # The page never says "AI"; older results files used that word in one limitation.
+    assert not any(re.search(r"\bAI\b", text) for text in data["limitations"])
+    assert export_web.ui_text("drafted by an AI assistant.") == "drafted by a language-model assistant."
+    for code in ("CTX-MARK", "LEGACY-MARK", "select(Legacy)", "V-MARK", "CouponRepository"):
+        assert code not in text
+
+
+def test_spend_limit_stops_the_run_on_real_usage(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    client = MarkerClient()
+    case_set = load_cases(cases_file, repo)
+    snippets = prepare(repo, case_set, cases_file.parent, at_pinned)
+    price = {"input_per_mtok": 2.0, "output_per_mtok": 10.0}  # 1000 in + 100 out = $0.003 a call
+    common = dict(settings=SETTINGS, client=client, retriever=retriever, run_stamp="test",
+                  head_reader=at_pinned, log_path=tmp_path / "checks.jsonl", echo=lambda _: None)
+    with pytest.raises(eval_cli.EvalError, match=r"real spend reached \$0.01"):
+        run_eval(repo, case_set, snippets, modes=("full",), repeats=3, price=price,
+                 max_cost_usd=0.008, progress_path=tmp_path / "p.jsonl", **common)
+    assert len(client.calls) == 3  # $0.003, $0.006, then $0.009 >= $0.008: stop
+    assert len((tmp_path / "p.jsonl").read_text(encoding="utf-8").splitlines()) == 3
+    with pytest.raises(eval_cli.EvalError, match="needs a known price"):
+        run_eval(repo, case_set, snippets, modes=("full",), max_cost_usd=1.0, **common)
+    assert len(client.calls) == 3
+
+
+def test_audit_of_a_format_3_results_file_covers_full_and_retrieval_only(
+    repo: Repository, cases_file: Path, tmp_path: Path
+) -> None:
+    from eval import audit
+    from eval.modes import ALL_MODES, CONTEXT
+    from eval.report import build_report_v3
+
+    client = MarkerClient(answers=AUDIT_ANSWERS)
+    case_set = load_cases(cases_file, repo)
+    snippets = prepare(repo, case_set, cases_file.parent, at_pinned)
+    runs = run_eval(
+        repo, case_set, snippets, modes=ALL_MODES, repeats=2,
+        settings=SETTINGS, client=client, retriever=retriever, run_stamp="test",
+        head_reader=at_pinned, log_path=tmp_path / "checks.jsonl", echo=lambda _: None,
+    )
+    meta = {
+        "created_at": "2026-01-01T10:00:00+00:00", "stamp": "2026-01-01_1000", "repo": "demo",
+        "repo_label": "example/shop", "pinned_commit": COMMIT, "model": SETTINGS.model,
+        "rules_checked": 2, "rule_ids": ["Q1", "Q2"],
+        "system_prompt_sha256": {m: "0" * 64 for m in ALL_MODES},
+        "mode_context": {m: CONTEXT[m] for m in ALL_MODES},
+        "retrieval_top_k": 5, "index": {"chunk_count": 2},
+        "cases_file": {"path": "c.json", "sha256": "1" * 64},
+        "path_hint_used": True, "path_hint": "on", "leave_one_out": "on",
+    }
+    report = build_report_v3(meta=meta, rule_ids=["Q1", "Q2"], cases=case_set.cases, runs=runs, price=None)
+    results = tmp_path / "results" / "2026-01-01_1000.json"
+    write_new(results, json.dumps(report, indent=2) + "\n")
+
+    sheet = audit.worksheet(results)
+    assert sheet.runs == ["retrieval_only", "full"]  # in the order of the results file
+    for item in sheet.items:
+        item.verdict, item.reason = VERDICTS[(item.path, item.start_line)]
+    sheet.what_this_means = ["A test run."]
+    summary = audit.build_summary(results, sheet)
+    assert summary["audited_runs"] == ["retrieval_only", "full"]
+    assert set(summary["main_table"]) == {"full", "retrieval_only"}
+    assert summary["main_table"]["retrieval_only"]["proven_bad"] == 1  # v1 cites legacy code
+    written = json.loads(results.read_text(encoding="utf-8"))
+    assert summary["metrics"]["full"] == written["runs"]["full"]["legacy"]
+    assert "A test run." in audit.render_summary(summary)

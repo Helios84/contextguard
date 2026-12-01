@@ -17,9 +17,10 @@ export function priceFor(model, prices = PRICES) {
         .sort((a, b) => b.length - a.length)[0];
   if (!family) return null;
   const entry = models[family];
+  const asOf = entry.as_of ?? prices.as_of; // an entry may carry its own date
   const basis = exact
-    ? `${family} list price (${prices.as_of})`
-    : `${family} list price (${prices.as_of}); no exact entry for ${model}, so the nearest family price is used`;
+    ? `${family} list price (${asOf})`
+    : `${family} list price (${asOf}); no exact entry for ${model}, so the nearest family price is used`;
   return { model: family, inputPerMtok: entry.input_per_mtok, outputPerMtok: entry.output_per_mtok, basis };
 }
 

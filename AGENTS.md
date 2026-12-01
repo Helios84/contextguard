@@ -25,6 +25,7 @@ These apply in every phase, with no exceptions.
   2. a one-line summary of each change,
   3. confirmation that no file contains secrets,
   4. a proposed commit message.
+- Never add a Co-Authored-By line or any other attribution line to proposed commit messages.
 - The human runs the commands, or explicitly approves that specific commit. Approval for one commit does not carry over to the next.
 - `git status`, `git diff`, and `git log` are read-only and may be used freely.
 

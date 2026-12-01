@@ -12,6 +12,11 @@ Bookkeeping rules:
 - "detected" counts validated findings only. "raised" also counts findings
   the model made that validation dropped, to show what the model noticed
   even when it could not back it with evidence.
+
+Runs are keyed by run name ("full", "full_2", "rules_only", ...): one mode can
+be run more than once. A run need not cover every case (diff cases only go
+through the full mode), so every function here looks only at the cases the
+run holds.
 """
 
 from __future__ import annotations
@@ -35,8 +40,8 @@ Outcome = Literal[
 CORRECT: frozenset[str] = frozenset({"detected", "clean_ok"})
 LINE_TOLERANCE = 2  # expected_lines are approximate
 
-# Runs of one evaluation: mode -> case id -> run.
-Runs = dict[Mode, dict[str, "CaseRun"]]
+# Runs of one evaluation: run name -> case id -> run.
+Runs = dict[str, dict[str, "CaseRun"]]
 
 
 class _Strict(BaseModel):
@@ -58,6 +63,7 @@ class FindingRecord(_Strict):
     confidence: str
     explanation: str
     evidence: list[EvidenceRef]
+    path: str | None = None  # diff cases: the changed file the finding is in
 
 
 class DroppedRecord(_Strict):
@@ -65,6 +71,7 @@ class DroppedRecord(_Strict):
     start_line: int | None
     end_line: int | None
     reason: str
+    path: str | None = None
 
 
 class RetrievedRef(_Strict):
@@ -78,6 +85,7 @@ class RetrievedRef(_Strict):
 class CaseRun(_Strict):
     case_id: str
     mode: Mode
+    run: str | None = None  # run name, e.g. "full_2" for the second run of the full mode
     status: Literal["ok", "error"]
     error_reason: str | None = None
     error: str | None = None
@@ -93,6 +101,11 @@ class CaseRun(_Strict):
     model_latency_ms: int | None = None
     total_ms: int = 0
     prompt_sha256: str | None = None
+    timings_ms: dict[str, int] | None = None  # per pipeline step, from the check result
+    retrieval_candidates: int | None = None  # search hits before the quality filter
+    # Per expected rule with a positive pattern (see scoring.py): did retrieval return
+    # at least one block that shows the rule followed?
+    retrieval_hits: dict[str, bool] = {}
 
 
 # ---- one case ---------------------------------------------------------------
@@ -114,13 +127,24 @@ def raised_rules(run: CaseRun) -> set[str]:
     return {f.rule_id for f in run.findings} | {d.rule_id for d in run.dropped if d.rule_id}
 
 
+def overlaps(case: Case, finding: FindingRecord) -> bool:
+    """The finding names an expected rule and its lines overlap that rule's
+    expected lines, give or take LINE_TOLERANCE."""
+    lines = case.lines_for(finding.rule_id)
+    if lines is None:
+        return False
+    if case.is_diff and finding.path != case.expected_path:
+        return False
+    first, last = lines[0] - LINE_TOLERANCE, lines[1] + LINE_TOLERANCE
+    return finding.start_line <= last and finding.end_line >= first
+
+
 def located(case: Case, run: CaseRun) -> bool:
-    """Detected, and a finding for each expected rule overlaps expected_lines."""
+    """Detected, and a finding for each expected rule overlaps its expected lines."""
     if outcome(case, run) != "detected" or case.expected_lines is None:
         return False
-    first, last = case.expected_lines[0] - LINE_TOLERANCE, case.expected_lines[1] + LINE_TOLERANCE
     return all(
-        any(f.rule_id == rule and f.start_line <= last and f.end_line >= first for f in run.findings)
+        any(f.rule_id == rule and overlaps(case, f) for f in run.findings)
         for rule in case.expected_rules
     )
 
@@ -260,6 +284,11 @@ def mode_metrics(
 # ---- across modes -----------------------------------------------------------
 
 
+def in_run(cases: Sequence[Case], by_case: dict[str, CaseRun]) -> list[Case]:
+    """The cases one run holds (a run need not cover every case)."""
+    return [c for c in cases if c.id in by_case]
+
+
 def per_rule(rule_ids: Iterable[str], cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     scored = [c for c in cases if not c.is_unclear]
     rows = []
@@ -267,12 +296,15 @@ def per_rule(rule_ids: Iterable[str], cases: Sequence[Case], runs: Runs) -> list
         expecting = [c for c in scored if rule in c.expected_rules]
         row: dict[str, Any] = {"rule_id": rule, "cases": len(expecting)}
         for mode, by_case in runs.items():
+            held = in_run(expecting, by_case)
+            row[f"cases_{mode}"] = len(held)
             row[f"detected_{mode}"] = sum(
-                rule in {f.rule_id for f in by_case[c.id].findings} for c in expecting
+                rule in {f.rule_id for f in by_case[c.id].findings} for c in held
             )
-            row[f"raised_{mode}"] = sum(rule in raised_rules(by_case[c.id]) for c in expecting)
+            row[f"raised_{mode}"] = sum(rule in raised_rules(by_case[c.id]) for c in held)
             row[f"false_alarms_{mode}"] = sum(
-                f.rule_id == rule for c in scored for f in wrong_rule_findings(c, by_case[c.id])
+                f.rule_id == rule for c in in_run(scored, by_case)
+                for f in wrong_rule_findings(c, by_case[c.id])
             )
         rows.append(row)
     return rows
@@ -284,7 +316,7 @@ def per_difficulty(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
         group = [c for c in cases if c.difficulty == difficulty]
         row: dict[str, Any] = {"difficulty": difficulty, "cases": len(group)}
         for mode, by_case in runs.items():
-            outcomes = [outcome(c, by_case[c.id]) for c in group]
+            outcomes = [outcome(c, by_case[c.id]) for c in in_run(group, by_case)]
             # An unclear case has no right answer to count.
             row[f"correct_{mode}"] = (
                 None if difficulty == "unclear" else sum(o in CORRECT for o in outcomes)
@@ -298,7 +330,7 @@ def disagreements(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     """Cases where the modes reach different outcomes or name different rules."""
     rows = []
     for case in cases:
-        by_mode = {mode: by_case[case.id] for mode, by_case in runs.items()}
+        by_mode = {mode: by_case[case.id] for mode, by_case in runs.items() if case.id in by_case}
         outcomes = {mode: outcome(case, run) for mode, run in by_mode.items()}
         rule_sets = {frozenset(f.rule_id for f in run.findings) for run in by_mode.values()}
         if len(set(outcomes.values())) == 1 and len(rule_sets) == 1:
@@ -320,8 +352,10 @@ def unclear_cases(cases: Sequence[Case], runs: Runs) -> list[dict[str, Any]]:
     for case in cases:
         if not case.is_unclear:
             continue
-        row: dict[str, Any] = {"case_id": case.id, "note": case.note, "modes": {}}
+        row: dict[str, Any] = {"case_id": case.id, "note": case.rationale, "modes": {}}
         for mode, by_case in runs.items():
+            if case.id not in by_case:
+                continue
             run = by_case[case.id]
             row["modes"][mode] = {
                 "outcome": outcome(case, run),
