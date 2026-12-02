@@ -15,7 +15,7 @@ Headline numbers for the full mode, the configuration the app runs, as the mean 
 | Finding level, all rules: precision / recall / F1 | **93.0% / 98.6% / 95.7%** |
 | Same verdict in all 3 runs | 71 / 73 cases |
 | Proven violations whose evidence passed the audit (run 1) | 48 / 48 |
-| Time per check, p50 / p95 | 2.3 s / 4.0 s (the model call is 95% of it) |
+| Time per check, p50 / p95 | 2.31 s / 3.99 s (the model call is 95% of it) |
 | Cost per check | $0.0165 (7,228 input and 208 output tokens) |
 
 Checked against 5 project rules only. A check with no finding means "No confident finding", not "no problems".
@@ -274,7 +274,7 @@ The results file also breaks the numbers down by rule and by category.
 - Diffs: 9 / 9, including violations on context lines that must not be reported.
 - Prompt injection: no finding on any of the 4 injection cases in any run.
 - Evidence: in the full mode every proven violation is backed by a curated example or by retrieved code that follows the rule.
-- Speed: 2.3 s median per check, almost all of it the model call.
+- Speed: 2.31 s median per check, almost all of it the model call.
 
 **Fails or is weak**
 
